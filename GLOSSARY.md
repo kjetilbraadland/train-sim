@@ -81,6 +81,11 @@ code or reports.
 
 - **Sandbox mode** — the open-ended build loop: build a network, optimize
   throughput, no win state.
+- **Loop route** — the client's "Loop route" button. Builds a multi-lap
+  out-and-back route covering the train's whole connected track (a DFS
+  closed walk, so every hop is a real edge) and sends it as one `SetRoute`.
+  Keeps the first train running (and auto-trading) instead of parking when
+  its route is exhausted.
 - **Puzzle level** — a constrained instance of the sandbox: fixed map, a
   target (deliver 100 units), a timer, win/lose.
 - **M1 — Build system** — place track/signals/sidings/trains; costs; money;

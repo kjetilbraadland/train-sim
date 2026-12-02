@@ -30,6 +30,8 @@ const TICK_MS: u64 = 100;
 struct AppState {
     state: RwLock<SimState>,
     tx: broadcast::Sender<String>,
+    /// Command-rejection notices, sent to every connected client.
+    err_tx: broadcast::Sender<String>,
 }
 
 #[tokio::main]
@@ -38,9 +40,11 @@ async fn main() {
     let port: u16 = std::env::var("PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(8771);
 
     let (tx, _rx) = broadcast::channel(1024);
+    let (err_tx, _err_rx) = broadcast::channel(64);
     let app = Arc::new(AppState {
         state: RwLock::new(new_game_state()),
         tx,
+        err_tx,
     });
 
     // Tick loop: advance the sim, broadcast a snapshot each tick.
@@ -95,10 +99,24 @@ async fn ws_handler(
 async fn handle_ws(socket: WebSocket, app: Arc<AppState>) {
     let (mut sender, mut receiver) = socket.split();
 
-    // Outbound: forward broadcast snapshots to this client.
+    // Outbound: forward broadcast snapshots (and command-rejection
+    // notices) to this client.
     let mut rx = app.tx.subscribe();
+    let mut err_rx = app.err_tx.subscribe();
     let out = tokio::spawn(async move {
         loop {
+            // A rejection is urgent: deliver it before the next snapshot.
+            match err_rx.try_recv() {
+                Ok(msg) => {
+                    if sender.send(Message::Text(msg.into())).await.is_err() {
+                        break;
+                    }
+                    continue;
+                }
+                Err(broadcast::error::TryRecvError::Empty) => {}
+                Err(broadcast::error::TryRecvError::Lagged(_)) => continue,
+                Err(broadcast::error::TryRecvError::Closed) => break,
+            }
             match rx.recv().await {
                 Ok(msg) => {
                     if sender.send(Message::Text(msg.into())).await.is_err() {
@@ -118,7 +136,17 @@ async fn handle_ws(socket: WebSocket, app: Arc<AppState>) {
             Ok(cmd) => {
                 let mut state = app.state.write().await;
                 if let Err(e) = command::apply(&mut state, &cmd) {
+                    // Echo the rejection to the client so the player sees
+                    // *why* (e.g. "insufficient funds: need 200, have 100").
+                    // The server stays the authority (ADR 0009, ADR 0011).
                     tracing::warn!("rejected command: {e}");
+                    let _ = app.err_tx.send(
+                        serde_json::json!({
+                            "type": "CmdError",
+                            "message": e.to_string()
+                        })
+                        .to_string(),
+                    );
                 }
             }
             Err(e) => tracing::warn!("bad command: {e}"),

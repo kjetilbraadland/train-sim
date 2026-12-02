@@ -23,6 +23,10 @@ code or reports.
   `InsufficientFunds`, `UnknownNode`, `UnknownTrain`, `UnsupportedMap`,
   `DuplicateEdge`, `SignalAlreadyPlaced`, `RouteDisconnected`). A rejected
   command leaves the state unchanged (ADR 0011).
+- **CmdError echo** — when a command is rejected, the server sends the
+  client a `{"type":"CmdError","message":…}` WebSocket message (the
+  `CmdError`'s Display text); the client shows it as a toast (ADR 0017,
+  Proposed). The server stays the authority for validation (ADR 0009).
 - **New game** — `SimState::new_game()`: the default map, starting funds
   (500), no trains; the player buys the first train (ADR 0010).
 - **Snapshot** — the full JSON `SimState` broadcast server→client each tick.

@@ -26,6 +26,9 @@ code or reports.
 - **New game** — `SimState::new_game()`: the default map, starting funds
   (500), no trains; the player buys the first train (ADR 0010).
 - **Snapshot** — the full JSON `SimState` broadcast server→client each tick.
+- **Save file** — the server's copy of the full `SimState`, written to
+  `save.json` (or `$TRAIN_SIM_SAVE`) every 100 ticks and reloaded on
+  startup, so the game survives a server restart (ADR 0018).
 
 ## Map & network
 

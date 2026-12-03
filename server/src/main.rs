@@ -8,6 +8,8 @@
 //!
 //! The server owns NO game rules — everything is in `train-sim-engine`.
 
+use std::fs;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -27,6 +29,51 @@ use train_sim_engine::{Command, Sim, SimState};
 /// One tick per 100 ms of wall time (at 1x speed).
 const TICK_MS: u64 = 100;
 
+/// Persist the save file every N ticks (100 ticks = 10 s of sim time at 1x).
+const SAVE_EVERY_TICKS: u64 = 100;
+
+/// Where the save file lives. `TRAIN_SIM_SAVE` env var, else `save.json`
+/// in the working directory (ADR 0018).
+fn save_path() -> PathBuf {
+    std::env::var("TRAIN_SIM_SAVE")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from("save.json"))
+}
+
+/// Load the persisted state, or start a fresh game. A missing or corrupt
+/// save file never blocks startup: the server logs a warning and starts
+/// a new game (the next periodic save overwrites the bad file).
+fn load_state() -> SimState {
+    let path = save_path();
+    match fs::read_to_string(&path) {
+        Ok(text) => match serde_json::from_str::<SimState>(&text) {
+            Ok(state) => {
+                tracing::info!("resumed game from {} (tick {})", path.display(), state.tick);
+                state
+            }
+            Err(e) => {
+                tracing::warn!("save file {} is corrupt ({e}); starting a new game", path.display());
+                SimState::new_game()
+            }
+        },
+        Err(_) => SimState::new_game(),
+    }
+}
+
+/// Write the save atomically: write to a temp file, then rename over the
+/// target, so a crash mid-write never leaves a truncated save file.
+fn write_save(snapshot: &str) {
+    let path = save_path();
+    let tmp = path.with_extension("json.tmp");
+    if let Err(e) = fs::write(&tmp, snapshot) {
+        tracing::warn!("failed to write save file {}: {e}", tmp.display());
+        return;
+    }
+    if let Err(e) = fs::rename(&tmp, &path) {
+        tracing::warn!("failed to rename save file into place: {e}");
+    }
+}
+
 struct AppState {
     state: RwLock<SimState>,
     tx: broadcast::Sender<String>,
@@ -39,7 +86,7 @@ async fn main() {
 
     let (tx, _rx) = broadcast::channel(1024);
     let app = Arc::new(AppState {
-        state: RwLock::new(new_game_state()),
+        state: RwLock::new(load_state()),
         tx,
     });
 
@@ -52,6 +99,11 @@ async fn main() {
                 let mut state = app.state.write().await;
                 Sim::tick(&mut state);
                 let snapshot = serde_json::to_string(&*state).unwrap();
+                // Periodic save (ADR 0018): the server is the I/O shell, so
+                // persistence lives here, not in the pure engine.
+                if state.tick % SAVE_EVERY_TICKS == 0 {
+                    write_save(&snapshot);
+                }
                 let _ = app.tx.send(snapshot);
             }
         });
@@ -68,12 +120,6 @@ async fn main() {
     tracing::info!("train-sim server on http://{}", addr);
     let listener = TcpListener::bind(addr).await.unwrap();
     axum::serve(listener, router).await.unwrap();
-}
-
-/// Build a fresh game state (engine owns the rules: default map, starting
-/// funds, no trains — the player buys the first train, M1).
-fn new_game_state() -> SimState {
-    SimState::new_game()
 }
 
 async fn status_handler(State(app): State<Arc<AppState>>) -> impl IntoResponse {

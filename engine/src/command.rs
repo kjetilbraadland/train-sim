@@ -253,6 +253,22 @@ pub fn apply(state: &mut SimState, cmd: &Command) -> Result<(), CmdError> {
                 green: !edge_occupied && !dest_occupied,
             });
         }
+        Command::StopTrain { train_id } => {
+            // Stopping is free and always valid for an existing train (ADR
+            // 0019): clear the route and park the train at its node. The
+            // train keeps its cargo and stays in the game — the player can
+            // re-route it, or (once delete/refund lands) delete it.
+            let t = state
+                .trains
+                .iter_mut()
+                .find(|t| t.id == *train_id)
+                .ok_or(CmdError::UnknownTrain(*train_id))?;
+            t.route = vec![];
+            t.route_idx = 0;
+            t.edge = None;
+            t.progress = 0.0;
+            t.held_by_signal = false;
+        }
     }
     Ok(())
 }
@@ -558,5 +574,79 @@ mod tests {
             "money should have grown from deliveries, money={}",
             s.money
         );
+    }
+
+    #[test]
+    fn stop_train_parks_and_keeps_cargo() {
+        let mut s = SimState::new_game();
+        apply(&mut s, &Command::BuyTrain { node: 0 }).unwrap();
+        // Load some cargo so we can assert it survives the stop.
+        apply(&mut s, &Command::Load { train_id: 1, good: Goods::Coal, qty: 4 })
+            .unwrap();
+        // Give it a route and let it move onto an edge.
+        apply(&mut s, &Command::SetRoute { train_id: 1, route: vec![0, 1, 2, 3] })
+            .unwrap();
+        for _ in 0..50 {
+            crate::Sim::tick(&mut s);
+        }
+        let cargo_before = s.trains[0].cargo_total();
+        assert!(cargo_before > 0, "train should be carrying cargo");
+        // Stop it: route cleared, parked at a node, cargo kept, free.
+        let money_before = s.money;
+        apply(&mut s, &Command::StopTrain { train_id: 1 }).unwrap();
+        let t = &s.trains[0];
+        assert!(t.route.is_empty(), "route must be cleared");
+        assert_eq!(t.route_idx, 0, "route_idx reset");
+        assert!(t.edge.is_none(), "train parked at a node");
+        assert_eq!(t.progress, 0.0, "progress reset");
+        assert_eq!(t.cargo_total(), cargo_before, "cargo must be kept");
+        assert_eq!(s.money, money_before, "stopping is free");
+        // A stopped train stays in the game (not removed).
+        assert_eq!(s.trains.len(), 1, "train is not removed on stop");
+    }
+
+    #[test]
+    fn stop_train_unknown_rejected_and_atomic() {
+        let mut s = SimState::new_game();
+        apply(&mut s, &Command::BuyTrain { node: 0 }).unwrap();
+        let money_before = s.money;
+        assert_eq!(
+            apply(&mut s, &Command::StopTrain { train_id: 99 }),
+            Err(CmdError::UnknownTrain(99))
+        );
+        assert_eq!(s.money, money_before, "rejected stop must not change state");
+        assert_eq!(s.trains.len(), 1, "state unchanged on rejected stop");
+    }
+
+    #[test]
+    fn stopped_train_parks_and_can_be_rerouted() {
+        let mut s = SimState::new_game();
+        apply(&mut s, &Command::BuyTrain { node: 0 }).unwrap();
+        apply(&mut s, &Command::SetRoute { train_id: 1, route: vec![0, 1, 2, 3] })
+            .unwrap();
+        for _ in 0..50 {
+            crate::Sim::tick(&mut s);
+        }
+        apply(&mut s, &Command::StopTrain { train_id: 1 }).unwrap();
+        // It stays parked (no route -> no-op in move_trains).
+        let node = s.trains[0].node;
+        for _ in 0..200 {
+            crate::Sim::tick(&mut s);
+        }
+        assert_eq!(s.trains[0].node, node, "stopped train stays parked");
+        // Re-route it: it moves again (restart works).
+        apply(&mut s, &Command::SetRoute {
+            train_id: 1,
+            route: vec![node, 1, 2, 3],
+        })
+        .unwrap();
+        let mut moved = false;
+        for _ in 0..400 {
+            crate::Sim::tick(&mut s);
+            if s.trains[0].edge.is_some() {
+                moved = true;
+            }
+        }
+        assert!(moved, "re-routed stopped train should move again");
     }
 }

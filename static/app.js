@@ -495,6 +495,15 @@ document.getElementById('btn-reset').onclick = () => {
   document.getElementById('screen-start').classList.add('show');
   toast('New game', 'good');
 };
+document.getElementById('btn-stop').onclick = () => {
+  // Stop the first train: clear its route and park it (free, ADR 0019).
+  const t = lastState?.trains[0];
+  if (!t) return;
+  sfx.click();
+  cmd({ type: 'StopTrain', train_id: t.id });
+  toast(`Train ${t.id} stopped`);
+  setHint(`Train ${t.id} stopped — re-plan its route to restart it`);
+};
 document.getElementById('btn-loop').onclick = () => {
   // The engine parks a train forever when its route is exhausted. Give the
   // train a multi-lap out-and-back route along the north line so it keeps

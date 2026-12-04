@@ -90,6 +90,13 @@ tunable; this is the v1 baseline.
 - [ ] City supply/demand: fixed per city, or do they vary over time?
 - [ ] Max track (any cap), or unbounded?
 
+- [ ] **Stop train** — a routed train previously could not be stopped short
+      of `NewGame` (which wipes the whole game), so the "re-route to raise
+      throughput" loop was unplayable. Added a free `StopTrain` command
+      (clears the route, parks the train at its node; ADR 0019, 2026-12-04).
+      *Labeled assumption: stopping is free and the train keeps its cargo;
+      pending owner confirmation.*
+
 > When an open question blocks work, the cron notes it here and in the daily
 > report, and proceeds with the minimal reasonable assumption *explicitly
 > labeled* — it never silently invents a design.

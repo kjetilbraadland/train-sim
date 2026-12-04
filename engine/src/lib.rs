@@ -61,4 +61,8 @@ pub enum Command {
     /// the direction from `from` (must be an endpoint of the edge) toward
     /// the other endpoint. Automatic block-section signal (ADR 0005). M1.
     BuildSignal { edge: u32, from: u32 },
+    /// Stop a train: clear its route and park it at its current node. The
+    /// train stays in the game (it can be re-routed, or deleted once
+    /// delete/refund lands). Free — stopping costs nothing (ADR 0019). M2.
+    StopTrain { train_id: u32 },
 }

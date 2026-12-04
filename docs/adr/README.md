@@ -55,3 +55,4 @@ against it. To change a decision, write a new ADR that supersedes the old one
 | [0013](0013-fixed-train-speed.md) | Train speed is fixed (no speed upgrade) | Accepted |
 | [0014](0014-no-train-cap.md) | No train cap (train count limited only by money) | Accepted |
 | [0015](0015-grid-build-commands.md) | Grid build commands: BuildTrack / BuildSignal | Accepted |
+| [0019](0019-stop-train.md) | Stop train: clear route, park at node (free) | Proposed |

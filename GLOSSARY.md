@@ -41,6 +41,9 @@ code or reports.
   it is the edge between two adjacent cells.
 - **Siding** — a short branch track a train can pull onto so another can
   pass (costs 80). The player's main throughput tool.
+- **Stop train** — `StopTrain`: clear a train's route and park it at its
+  current node (free; ADR 0019). The train keeps its cargo and stays in the
+  game; the player can re-route it to restart it.
 - **City** — a station hub with a fixed **supply** (goods it produces) and
   **demand** (goods it wants).
 

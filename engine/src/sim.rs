@@ -40,6 +40,9 @@ impl Sim {
     /// `route_idx` points at the *next* node to travel to. A train starts at
     /// `route[0]` with `route_idx == 1`. When it arrives at a node it advances
     /// `route_idx` and sets `just_arrived` (so trade happens once per stop).
+    ///
+    /// A train with an empty route (e.g. after `StopTrain`, ADR 0019) is a
+    /// no-op here: it parks at its node and keeps its cargo.
     fn move_trains(state: &mut SimState) {
         let dt = crate::SIM_DT * state.speed;
         for t in state.trains.iter_mut() {

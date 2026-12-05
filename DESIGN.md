@@ -93,6 +93,17 @@ tunable; this is the v1 baseline.
 - [ ] Can the player delete placed objects (and get a refund)?
 - [ ] City supply/demand: fixed per city, or do they vary over time?
 - [ ] Max track (any cap), or unbounded?
+- [ ] **Trade board visibility (M2, 2026-11-30, labeled assumption).** The
+      map's supply/demand is the whole game, but the client previously
+      showed it only as colour-coded pips with no quantities, so the player
+      could not tell *what* to route or *where* it is profitable. This run
+      surfaces it (per-city quantities on the pips + a toggleable "Trade
+      board" panel with the per-good global balance + hover a city for its
+      mix). It is a read-only derived view — it changes no game rule or
+      number. *Assumption: the panel is off by default (a "Trade board"
+      button toggles it) to avoid clutter, and cities are hover-only (not
+      clickable) so building on a city's node still works. Pending owner
+      confirmation on whether it should be always-on and where it lives.*
 
 > When an open question blocks work, the cron notes it here and in the daily
 > report, and proceeds with the minimal reasonable assumption *explicitly

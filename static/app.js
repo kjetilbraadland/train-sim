@@ -118,6 +118,23 @@ function clearWorld() {
   world.signalMeshes.clear(); world.trainMeshes.clear(); world.sidingMeshes.clear();
 }
 
+// A small quantity label (e.g. "×4") shown above a supply/demand pip so the
+// player can see *how much* a city produces / wants, not just which goods.
+function qtyLabel(text, color = '#ffd9a0') {
+  const c = document.createElement('canvas');
+  c.width = 96; c.height = 48;
+  const ctx = c.getContext('2d');
+  ctx.font = 'bold 34px system-ui';
+  ctx.fillStyle = color;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, 48, 24);
+  const tex = new THREE.CanvasTexture(c);
+  const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false }));
+  spr.scale.set(20, 10, 1);
+  return spr;
+}
+
 // Build static geometry from the map (called once per NewGame).
 function buildMap(map) {
   clearWorld();
@@ -172,6 +189,7 @@ function buildMap(map) {
 
   for (const c of map.cities) {
     const g = new THREE.Group();
+    g.userData.tag = { kind: 'city', id: c.id };
     // Flat gray concrete pad (Factorio-style ground)
     const base = new THREE.Mesh(
       new THREE.BoxGeometry(100, 5, 100),
@@ -197,20 +215,26 @@ function buildMap(map) {
     // Supply/demand pips
     const pips = new THREE.Group();
     let i = 0;
-    for (const [good] of c.supply) {
+    for (const [good, qty] of c.supply) {
       const pip = new THREE.Mesh(new THREE.BoxGeometry(14, 14, 14),
         new THREE.MeshStandardMaterial({ color: GOOD_COLORS[good] }));
       pip.position.set((i - c.supply.length / 2) * 20, 12, -20);
       g.add(pip); i++;
       goodIcon(g, good, pip.position.x, 19, pip.position.z);
+      const ql = qtyLabel(`×${qty}`, '#cfe3ff');
+      ql.position.set(pip.position.x, 27, pip.position.z);
+      g.add(ql);
     }
     i = 0;
-    for (const [good] of c.demand) {
+    for (const [good, qty] of c.demand) {
       const pip = new THREE.Mesh(new THREE.BoxGeometry(14, 14, 14),
         new THREE.MeshStandardMaterial({ color: GOOD_COLORS[good], emissive: GOOD_COLORS[good], emissiveIntensity: 0.25 }));
       pip.position.set((i - c.demand.length / 2) * 20, 12, 20);
       g.add(pip); i++;
       goodIcon(g, good, pip.position.x, 19, pip.position.z);
+      const ql = qtyLabel(`×${qty}`, '#ffd9a0');
+      ql.position.set(pip.position.x, 27, pip.position.z);
+      g.add(ql);
     }
     const label = labelSprite(c.name);
     label.position.y = 34;
@@ -379,7 +403,50 @@ function updateState(s) {
     document.getElementById('pause-money').textContent = st.money;
     document.getElementById('pause-score').textContent = st.score;
   }
+  if (tradeVisible) renderTradeBoard(s);
 }
+
+// ---------- Trade board (the economy made visible) ----------
+// Mirrors the engine's `SimState::trade_board()` (engine/src/scoring.rs,
+// unit-tested). The client already receives the full SimState snapshot each
+// tick, so it computes the same board locally — no extra round-trip.
+// Goods are reported in the fixed canonical order Coal, Steel, Food, Timber.
+const TRADE_GOODS = ['Coal', 'Steel', 'Food', 'Timber'];
+let tradeVisible = false;
+
+function computeTradeBoard(s) {
+  const cities = s.map.cities;
+  const global = TRADE_GOODS.map(good => {
+    let supply = 0, demand = 0;
+    for (const c of cities) {
+      for (const [g, q] of c.supply) if (g === good) supply += q;
+      for (const [g, q] of c.demand) if (g === good) demand += q;
+    }
+    return { good, total_supply: supply, total_demand: demand, net: supply - demand };
+  });
+  return { cities: cities.map(c => ({ id: c.id, name: c.name, station: c.station, supply: c.supply, demand: c.demand })), global };
+}
+
+function renderTradeBoard(s) {
+  const el = document.getElementById('trade');
+  if (!el) return;
+  const board = computeTradeBoard(s);
+  const rows = board.global.map(b => {
+    const cls = b.net > 0 ? 'net-pos' : (b.net < 0 ? 'net-neg' : 'net-zero');
+    const sign = b.net > 0 ? `+${b.net}` : (b.net < 0 ? `${b.net}` : '±0');
+    return `<div class="row"><span>${b.good} <small>(${b.total_supply} / ${b.total_demand})</small></span><b class="${cls}">${sign}</b></div>`;
+  }).join('');
+  document.getElementById('trade-rows').innerHTML = rows;
+}
+
+document.getElementById('btn-trade').onclick = () => {
+  sfx.click();
+  tradeVisible = !tradeVisible;
+  const b = document.getElementById('btn-trade');
+  b.classList.toggle('paused', tradeVisible);
+  document.getElementById('trade').classList.toggle('show', tradeVisible);
+  if (tradeVisible && lastState) renderTradeBoard(lastState);
+};
 
 // ---------- feedback: toasts, sound, floating text ----------
 const toastsEl = document.getElementById('toasts');
@@ -674,14 +741,25 @@ function hideDetail() { detailEl.classList.remove('show'); }
 renderer.domElement.addEventListener('pointermove', ev => {
   pointerNdc.set((ev.clientX / innerWidth) * 2 - 1, -(ev.clientY / innerHeight) * 2 + 1);
   raycaster.setFromCamera(pointerNdc, camera);
-  const targets = [...world.nodeMeshes.values(), ...world.trainMeshes.values()];
+  const targets = [...world.nodeMeshes.values(), ...world.trainMeshes.values(), ...world.cityMeshes.values()];
   let tag = null;
   for (const h of raycaster.intersectObjects(targets, true)) {
     let o = h.object;
     while (o && !o.userData?.tag) o = o.parent;
     if (o) { tag = o.userData.tag; break; }
   }
-  if (tag?.kind === 'node') {
+  if (tag?.kind === 'city') {
+    nodeHighlight.visible = false;
+    const c = lastState?.map?.cities.find(x => x.id === tag.id);
+    if (c) {
+      const sup = c.supply.map(([g, q]) => `${g}×${q}`).join(' ') || '—';
+      const dem = c.demand.map(([g, q]) => `${g}×${q}`).join(' ') || '—';
+      showDetail(`City ${c.name}`, [
+        ['Produces (supply)', sup],
+        ['Wants (demand)', dem],
+      ]);
+    }
+  } else if (tag?.kind === 'node') {
     const n = nodeById(tag.id);
     if (n) {
       nodeHighlight.visible = true;

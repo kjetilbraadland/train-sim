@@ -86,6 +86,18 @@
     #detail .row { display: flex; justify-content: space-between; gap: 16px; font-size: 12.5px; line-height: 1.7; }
     #detail .row span { color: var(--dim); }
 
+    /* left: trade board (the economy made visible) */
+    #trade { top: 300px; left: 12px; padding: 10px 14px; min-width: 210px; display: none; pointer-events: none; }
+    #trade.show { display: block; }
+    #trade h3 { margin: 0 0 8px; font-size: 13px; letter-spacing: .06em; }
+    #trade .row { display: flex; justify-content: space-between; gap: 18px; font-size: 12.5px; line-height: 1.7; }
+    #trade .row span { color: var(--dim); }
+    #trade b { font-variant-numeric: tabular-nums; }
+    #trade .net-pos { color: var(--good); }
+    #trade .net-neg { color: #ffc9c9; }
+    #trade .net-zero { color: var(--dim); }
+    #trade .legend { margin-top: 8px; font-size: 10.5px; color: var(--dim); line-height: 1.5; }
+
     /* full-screen start / pause overlays */
     .screen { position: fixed; inset: 0; z-index: 40; display: none; align-items: center; justify-content: center;
       background: rgba(7, 10, 15, .72); backdrop-filter: blur(4px); }
@@ -116,6 +128,7 @@
   <div id="menu" class="panel">
     <button class="btn" id="btn-pause">Pause</button>
     <button class="btn" id="btn-speed">Speed 1x</button>
+    <button class="btn ghost" id="btn-trade">Trade board</button>
     <button class="btn ghost" id="btn-loop">Loop route</button>
     <button class="btn ghost" id="btn-reset">New game</button>
   </div>
@@ -154,6 +167,7 @@
         <li><span class="k">5</span><b>Build siding</b> · 80 — node → green direction (a train can pull in to let another pass)</li>
         <li><span class="k">3</span><b>Buy train</b> · 200 — click any node</li>
         <li><span class="k">4</span><b>Plan route</b> — train → nodes → confirm</li>
+        <li><span class="k">📦</span><b>Trade board</b> — the economy: what to route</li>
         <li><span class="k">␣</span>Pause &nbsp;·&nbsp; <span class="k">R</span>Restart &nbsp;·&nbsp; <span class="k">Esc</span>Select</li>
       </ul>
       <button class="btn" id="btn-start">Start</button>
@@ -173,6 +187,16 @@
   <div id="detail" class="panel">
     <h3 id="detail-title"></h3>
     <div id="detail-rows"></div>
+  </div>
+  <!-- trade board: the economy made visible -->
+  <div id="trade" class="panel">
+    <h3>📦 TRADE BOARD</h3>
+    <div id="trade-rows"></div>
+    <div class="legend">
+      <b>Supply</b> = what each city produces · <b>Demand</b> = what it wants.<br>
+      <b>Net</b> = supply − demand. <span class="net-pos">Green</span> = surplus (route it out),
+      <span class="net-neg">red</span> = deficit (import it). Hover a city for its mix.
+    </div>
   </div>
   <script type="importmap">
     { "imports": { "three": "https://unpkg.com/three@0.169.0/build/three.module.js",

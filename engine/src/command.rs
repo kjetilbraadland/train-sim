@@ -787,6 +787,7 @@ mod tests {
     }
 
     #[test]
+
     fn build_siding_creates_branch_and_costs() {
         let mut s = SimState::new_game();
         assert_eq!(s.money, 500);
@@ -1051,5 +1052,20 @@ mod tests {
             Err(CmdError::UnknownTrain(999))
         );
         assert_eq!(s.money, 500, "rejected delete must not change state");
+    }
+
+    #[test]
+
+    fn cmd_error_display_is_player_readable() {
+        // The server echoes this exact text to the client when a command is
+        // rejected (ADR 0017), so it must name the cost and the balance.
+        let mut s = SimState::new_game();
+        s.money = 100;
+        let msg = apply(&mut s, &Command::BuyTrain { node: 0 })
+            .unwrap_err()
+            .to_string();
+        assert!(msg.contains("200"), "message names the cost: {msg}");
+        assert!(msg.contains("100"), "message names the balance: {msg}");
+
     }
 }

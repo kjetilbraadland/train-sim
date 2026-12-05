@@ -505,12 +505,10 @@ const sfx = {
 };
 renderer.domElement.addEventListener('pointerdown', () => sfx.ensure(), { once: true });
 
-function rejectBuild() { sfx.error(); toast('Not enough funds', 'bad'); }
+// Costs mirror the engine's economy (ADR 0007). The server is the
+// authority on whether a build can be afforded: a rejected command is
+// echoed back as a CmdError message and surfaced as a toast (ADR 0017).
 const COSTS = { track: 20, signal: 50, siding: 80, train: 200 };
-function canAfford(cost) {
-  if (lastState && lastState.money < cost) { rejectBuild(); return false; }
-  return true;
-}
 
 let deliveryCount = 0;
 function onDelivery(s, prev, delta) {
@@ -579,7 +577,16 @@ function connect() {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   ws = new WebSocket(`${proto}://${location.host}/ws`);
   ws.onmessage = ev => {
-    try { updateState(JSON.parse(ev.data)); } catch (e) { console.error(e); }
+    try {
+      const msg = JSON.parse(ev.data);
+      if (msg && msg.type === 'CmdError') {
+        // A rejected command: the server (authority) tells us why.
+        sfx.error();
+        toast(msg.message, 'bad');
+        return;
+      }
+      updateState(msg);
+    } catch (e) { console.error(e); }
   };
   ws.onclose = () => setTimeout(connect, 1500);
   ws.onerror = () => ws.close();
@@ -1016,7 +1023,6 @@ function handleClick(tag) {
       return;
     case 'ghost-track':
       if (!tag.ok) return;
-      if (!canAfford(COSTS.track)) return;
       cmd({ type: 'BuildTrack', from: ui.buildFrom, dir: tag.dir });
       clearGhosts();
       sfx.build();
@@ -1025,7 +1031,6 @@ function handleClick(tag) {
       return;
     case 'ghost-signal':
       if (!tag.ok) return;
-      if (!canAfford(COSTS.signal)) return;
       cmd({ type: 'BuildSignal', edge: tag.edge, from: ui.buildFrom });
       clearGhosts();
       sfx.build();
@@ -1034,7 +1039,6 @@ function handleClick(tag) {
       return;
     case 'ghost-siding':
       if (!tag.ok) return;
-      if (!canAfford(COSTS.siding)) return;
       cmd({ type: 'BuildSiding', node: ui.buildFrom, dir: tag.dir });
       clearGhosts();
       sfx.build();
@@ -1057,7 +1061,6 @@ function onNodeClick(nodeId) {
     showSidingGhosts(nodeId);
     setHint(`Anchor node ${nodeId} — click a green direction to lay a siding (Esc cancels)`);
   } else if (ui.mode === 'train') {
-    if (!canAfford(COSTS.train)) return;
     cmd({ type: 'BuyTrain', node: nodeId });
     sfx.build();
     setHint(`Sent: buy train at node ${nodeId} (200)`);

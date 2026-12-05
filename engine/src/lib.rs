@@ -72,4 +72,13 @@ pub enum Command {
     EnterSiding { train_id: u32, node: u32 },
     /// Send a parked train back onto the main line at `node` (ADR 0016).
     ExitSiding { train_id: u32, node: u32 },
+    /// Remove a track segment and refund `economy::TRACK_COST`. Rejected
+    /// while a train occupies the edge or an endpoint (a train cannot be
+    /// left on a vanished track). M2.
+    DeleteTrack { edge: u32 },
+    /// Remove a signal and refund `economy::SIGNAL_COST`. M2.
+    DeleteSignal { signal: u32 },
+    /// Remove a train and refund `economy::TRAIN_COST`. Rejected while the
+    /// train is moving (a moving train cannot be deleted mid-section). M2.
+    DeleteTrain { train: u32 },
 }

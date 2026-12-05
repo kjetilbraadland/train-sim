@@ -77,7 +77,7 @@ mod tests {
             id: 0, node: 0, edge: None, progress: 0.0, speed: 15.0,
             route: vec![0, 1, 2, 3], route_idx: 1, cargo: vec![],
             capacity: 8, held_by_signal: false, just_arrived: false,
-            traded_at: None,
+            traded_at: None, in_siding: None,
         });
         for _ in 0..700 {
             crate::Sim::tick(&mut s);
@@ -229,6 +229,8 @@ mod trade_board_tests {
             score: 0,
             money: 500,
             rng_state: 1,
+            sidings: vec![],
+            score_window: vec![],
         };
         let b = s.trade_board();
         assert_eq!(b.cities.len(), 6, "default map has 6 cities");
@@ -268,6 +270,8 @@ mod trade_board_tests {
             score: 0,
             money: 500,
             rng_state: 1,
+            sidings: vec![],
+            score_window: vec![],
         };
         let a = serde_json::to_string(&s.trade_board()).unwrap();
         let b = serde_json::to_string(&s.trade_board()).unwrap();
@@ -287,6 +291,7 @@ mod trade_board_tests {
                 supply: vec![(Goods::Coal, 10)],
                 demand: vec![(Goods::Food, 3)],
             }],
+            sidings: vec![],
         };
         let s = SimState {
             map,
@@ -298,6 +303,8 @@ mod trade_board_tests {
             score: 0,
             money: 500,
             rng_state: 1,
+            sidings: vec![],
+            score_window: vec![],
         };
         let b = s.trade_board();
         assert_eq!(b.cities.len(), 1);

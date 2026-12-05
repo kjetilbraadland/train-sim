@@ -82,6 +82,12 @@ code or reports.
   is limited only by money (ADR 0014); train speed is fixed (ADR 0013).
 
 
+- **Trade board** — a derived, read-only view of the map's economy: each
+  city's supply/demand with quantities, plus the per-good global balance
+  (`net = total_supply − total_demand`). Computed on demand from
+  `SimState.map` (engine `SimState::trade_board`, unit-tested); not stored
+  in state, so it does not affect determinism. The client computes the same
+  board from the snapshot it already receives each tick.
 - **Throughput** — units delivered in the trailing 10 s window (100 ticks),
   reported per second; the metric the player optimizes (M2). Computed from
   a `score_window` of the last 100 ticks (engine, deterministic).

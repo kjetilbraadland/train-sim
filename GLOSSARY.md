@@ -76,6 +76,11 @@ code or reports.
   is limited only by money (ADR 0014); train speed is fixed (ADR 0013).
 - **Throughput** — units delivered per unit time; the metric the player
   optimizes.
+- **Economy variability** — every 20 s (200 ticks at 1x), each city's
+  supply/demand quantities re-roll around their authored baseline (±1,
+  capped at 8) via the state's seeded RNG, so the sandbox has a living
+  economy to optimize (ADR 0020). The client surfaces a re-roll with an
+  "Economy" HUD row and a toast.
 
 ## Game modes & phases
 

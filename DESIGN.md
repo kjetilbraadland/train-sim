@@ -88,6 +88,9 @@ tunable; this is the v1 baseline.
 - [ ] Siding length: how many carriages / how long must it be?
 - [ ] Can the player delete placed objects (and get a refund)?
 - [ ] City supply/demand: fixed per city, or do they vary over time?
+      *Labeled assumption (ADR 0020, 2026-12-05): they vary — every 20 s
+      each city's supply/demand quantities re-roll around their authored
+      baseline (drift ±1, capped at 8); pending owner confirmation.*
 - [ ] Max track (any cap), or unbounded?
 
 > When an open question blocks work, the cron notes it here and in the daily

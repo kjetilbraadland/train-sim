@@ -14,3 +14,12 @@ pub const SIGNAL_COST: u32 = 50;
 pub const SIDING_COST: u32 = 80;
 /// Money earned per unit of goods delivered.
 pub const DELIVERY_REWARD: u32 = 10;
+/// Ticks between economy re-rolls (200 = 20 s at 1x). Labeled assumption
+/// (ADR 0020); pending owner confirmation.
+pub const ECONOMY_REROLL_TICKS: u64 = 200;
+/// How far a re-rolled quantity may drift from its baseline (±1). Labeled
+/// assumption (ADR 0020).
+pub const ECONOMY_SPREAD: u32 = 1;
+/// Max per-good quantity after a re-roll (matches train capacity). Labeled
+/// assumption (ADR 0020).
+pub const ECONOMY_CAP: u32 = 8;

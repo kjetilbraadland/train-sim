@@ -98,6 +98,9 @@ tunable; this is the v1 baseline.
       amount (full vs. partial) and whether deleting a track that a route
       depends on should also clear that route.*
 - [ ] City supply/demand: fixed per city, or do they vary over time?
+      *Labeled assumption (ADR 0020, 2026-12-05): they vary — every 20 s
+      each city's supply/demand quantities re-roll around their authored
+      baseline (drift ±1, capped at 8); pending owner confirmation.*
 - [ ] Max track (any cap), or unbounded?
 - [ ] Throughput display window: *Labeled assumption (2026-11-27): trailing
       10 s (100 ticks), reported as units/10 s in the HUD; pending owner

@@ -22,6 +22,12 @@ impl Sim {
             state.score_window.remove(0);
         }
 
+        // Economy variability (ADR 0020): periodically re-roll city
+        // supply/demand so the sandbox has a living economy to optimize.
+        if state.tick % crate::economy::ECONOMY_REROLL_TICKS == 0 {
+            Self::economy_roll(state);
+        }
+
         Self::update_signals(state);
         // Auto-trade runs before movement so a train standing at a station
         // (e.g. one just bought there) loads before it departs on this tick.
@@ -195,6 +201,59 @@ impl Sim {
             }
         }
     }
+
+    /// Economy variability (ADR 0020): every `ECONOMY_REROLL_TICKS` ticks,
+    /// re-roll each city's supply/demand quantities around their authored
+    /// baseline. Uses the state's seeded RNG (deterministic), so the same
+    /// tick sequence always produces the same economy. Each quantity drifts
+    /// by at most `ECONOMY_SPREAD` and is clamped to `[0, ECONOMY_CAP]`.
+    fn economy_roll(state: &mut SimState) {
+        let spread = crate::economy::ECONOMY_SPREAD as i64;
+        let cap = crate::economy::ECONOMY_CAP as i64;
+        // Pull the RNG into a local so the city iteration does not hold a
+        // borrow across the xorshift step (same algorithm as rng_next).
+        let mut rng = state.rng_state;
+        let next = |r: &mut u64| -> f64 {
+            *r ^= *r << 13;
+            *r ^= *r >> 7;
+            *r ^= *r << 17;
+            (*r >> 11) as f64 / (1u64 << 53) as f64
+        };
+        for c in state.map.cities.iter_mut() {
+            let supply_base = c.supply_base.clone();
+            let mut new_supply = Vec::with_capacity(supply_base.len());
+            for (g, q) in &supply_base {
+                let r = next(&mut rng);
+                let delta = if r < 1.0 / 3.0 {
+                    -spread
+                } else if r < 2.0 / 3.0 {
+                    0
+                } else {
+                    spread
+                };
+                let q = (*q as i64 + delta).clamp(0, cap) as u32;
+                new_supply.push((*g, q));
+            }
+            c.supply = new_supply;
+
+            let demand_base = c.demand_base.clone();
+            let mut new_demand = Vec::with_capacity(demand_base.len());
+            for (g, q) in &demand_base {
+                let r = next(&mut rng);
+                let delta = if r < 1.0 / 3.0 {
+                    -spread
+                } else if r < 2.0 / 3.0 {
+                    0
+                } else {
+                    spread
+                };
+                let q = (*q as i64 + delta).clamp(0, cap) as u32;
+                new_demand.push((*g, q));
+            }
+            c.demand = new_demand;
+        }
+        state.rng_state = rng;
+    }
 }
 
 #[cfg(test)]
@@ -338,6 +397,60 @@ mod tests {
         // The train should have unloaded Coal at City B (demand Coal=3).
         assert!(s.score >= 3, "score should be >= 3, got {}", s.score);
         assert!(s.money >= 30, "money should be >= 30, got {}", s.money);
+    }
+
+    #[test]
+    fn economy_roll_is_deterministic() {
+        let mut a = fresh();
+        let mut b = fresh();
+        for _ in 0..250 {
+            Sim::tick(&mut a);
+            Sim::tick(&mut b);
+        }
+        let ja = serde_json::to_string(&a).unwrap();
+        let jb = serde_json::to_string(&b).unwrap();
+        assert_eq!(ja, jb, "economy re-rolls must be deterministic");
+    }
+
+    #[test]
+    fn economy_roll_bounded_and_changes() {
+        let mut s = fresh();
+        let init: Vec<Vec<u32>> = s
+            .map
+            .cities
+            .iter()
+            .map(|c| {
+                c.supply
+                    .iter()
+                    .map(|(_, q)| *q)
+                    .chain(c.demand.iter().map(|(_, q)| *q))
+                    .collect()
+            })
+            .collect();
+        // Tick past one re-roll boundary (tick 200).
+        for _ in 0..250 {
+            Sim::tick(&mut s);
+        }
+        // Every quantity must stay within [0, cap].
+        for c in &s.map.cities {
+            for (_, q) in c.supply.iter().chain(c.demand.iter()) {
+                assert!(*q <= crate::economy::ECONOMY_CAP, "quantity {q} exceeds cap");
+            }
+        }
+        // The re-roll must have changed at least one quantity (variability).
+        let now: Vec<Vec<u32>> = s
+            .map
+            .cities
+            .iter()
+            .map(|c| {
+                c.supply
+                    .iter()
+                    .map(|(_, q)| *q)
+                    .chain(c.demand.iter().map(|(_, q)| *q))
+                    .collect()
+            })
+            .collect();
+        assert_ne!(init, now, "the economy re-roll must change at least one quantity");
     }
 
     #[test]

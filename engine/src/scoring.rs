@@ -290,6 +290,8 @@ mod trade_board_tests {
                 station: 0,
                 supply: vec![(Goods::Coal, 10)],
                 demand: vec![(Goods::Food, 3)],
+                supply_base: vec![(Goods::Coal, 10)],
+                demand_base: vec![(Goods::Food, 3)],
             }],
             sidings: vec![],
         };

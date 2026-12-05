@@ -249,6 +249,17 @@ function buildMap(map) {
 
 // ---------- dynamic update (per snapshot) ----------
 let lastState = null;
+// Economy variability (ADR 0020): watch the city supply/demand quantities so
+// the client can surface the engine's periodic re-roll. Pure observation of
+// state — no rules owned here.
+let lastEconomySig = null;
+function economySig(s) {
+  return s.map.cities
+    .map(c => c.name + ':' +
+      c.supply.map(p => p[1]).join('/') + '|' +
+      c.demand.map(p => p[1]).join('/'))
+    .join(';');
+}
 function updateState(s) {
   const prev = lastState;
   lastState = s;
@@ -392,6 +403,15 @@ function updateState(s) {
     if (!s.trains.some(t => t.id === id)) { mesh.removeFromParent(); world.trainMeshes.delete(id); }
   for (const [id, mesh] of world.signalMeshes)
     if (!s.signals.some(x => x.id === id)) { mesh.removeFromParent(); world.signalMeshes.delete(id); }
+
+  // Economy re-roll detection: a change in the city supply/demand signature
+  // means the engine just re-rolled the economy (every 20 s at 1x).
+  const esig = economySig(s);
+  if (lastEconomySig !== null && esig !== lastEconomySig) {
+    document.getElementById('economy').textContent = s.tick;
+    toast('Economy shifted', 'gold');
+  }
+  lastEconomySig = esig;
 
   // HUD
   const st = s;

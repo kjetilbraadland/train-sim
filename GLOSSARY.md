@@ -93,6 +93,7 @@ code or reports.
   is limited only by money (ADR 0014); train speed is fixed (ADR 0013).
 
 
+
 - **Trade board** — a derived, read-only view of the map's economy: each
   city's supply/demand with quantities, plus the per-good global balance
   (`net = total_supply − total_demand`). Computed on demand from
@@ -102,6 +103,11 @@ code or reports.
 - **Throughput** — units delivered in the trailing 10 s window (100 ticks),
   reported per second; the metric the player optimizes (M2). Computed from
   a `score_window` of the last 100 ticks (engine, deterministic).
+- **Economy variability** — every 20 s (200 ticks at 1x), each city's
+  supply/demand quantities re-roll around their authored baseline (±1,
+  capped at 8) via the state's seeded RNG, so the sandbox has a living
+  economy to optimize (ADR 0020). The client surfaces a re-roll with an
+  "Economy" HUD row and a toast.
 
 
 ## Game modes & phases

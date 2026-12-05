@@ -54,10 +54,16 @@ pub struct City {
     pub name: String,
     /// Station node id.
     pub station: u32,
-    /// Goods this city produces (supply), per tick capacity.
+    /// Goods this city produces (supply), per tick capacity. These are
+    /// the *live* quantities; they re-roll over time around 
+    /// (economy variability, ADR 0020).
     pub supply: Vec<(crate::Goods, u32)>,
-    /// Goods this city wants (demand), per tick capacity.
+    /// Goods this city wants (demand), per tick capacity (live, see above).
     pub demand: Vec<(crate::Goods, u32)>,
+    /// Authored baseline supply quantities (center of the re-roll).
+    pub supply_base: Vec<(crate::Goods, u32)>,
+    /// Authored baseline demand quantities (center of the re-roll).
+    pub demand_base: Vec<(crate::Goods, u32)>,
 }
 
 /// The whole map: nodes + edges + cities + sidings.
@@ -184,17 +190,23 @@ pub fn default_map() -> Map {
     use crate::Goods::*;
     let cities: Vec<City> = vec![
         City { id: 0, name: "A".into(), station: 0,
-               supply: vec![(Coal, 4), (Timber, 2)], demand: vec![(Food, 2), (Steel, 1)] },
+               supply: vec![(Coal, 4), (Timber, 2)], demand: vec![(Food, 2), (Steel, 1)],
+               supply_base: vec![(Coal, 4), (Timber, 2)], demand_base: vec![(Food, 2), (Steel, 1)] },
         City { id: 1, name: "B".into(), station: 3,
-               supply: vec![(Steel, 3)], demand: vec![(Coal, 3), (Timber, 1)] },
+               supply: vec![(Steel, 3)], demand: vec![(Coal, 3), (Timber, 1)],
+               supply_base: vec![(Steel, 3)], demand_base: vec![(Coal, 3), (Timber, 1)] },
         City { id: 2, name: "C".into(), station: 5,
-               supply: vec![(Food, 4)], demand: vec![(Steel, 2), (Coal, 1)] },
+               supply: vec![(Food, 4)], demand: vec![(Steel, 2), (Coal, 1)],
+               supply_base: vec![(Food, 4)], demand_base: vec![(Steel, 2), (Coal, 1)] },
         City { id: 3, name: "D".into(), station: 6,
-               supply: vec![(Timber, 3), (Food, 2)], demand: vec![(Coal, 2), (Steel, 2)] },
+               supply: vec![(Timber, 3), (Food, 2)], demand: vec![(Coal, 2), (Steel, 2)],
+               supply_base: vec![(Timber, 3), (Food, 2)], demand_base: vec![(Coal, 2), (Steel, 2)] },
         City { id: 4, name: "E".into(), station: 9,
-               supply: vec![(Steel, 2), (Food, 2)], demand: vec![(Timber, 2), (Coal, 1)] },
+               supply: vec![(Steel, 2), (Food, 2)], demand: vec![(Timber, 2), (Coal, 1)],
+               supply_base: vec![(Steel, 2), (Food, 2)], demand_base: vec![(Timber, 2), (Coal, 1)] },
         City { id: 5, name: "F".into(), station: 11,
-               supply: vec![(Coal, 3)], demand: vec![(Food, 3), (Timber, 2)] },
+               supply: vec![(Coal, 3)], demand: vec![(Food, 3), (Timber, 2)],
+               supply_base: vec![(Coal, 3)], demand_base: vec![(Food, 3), (Timber, 2)] },
     ];
 
     Map { id: "default".into(), nodes, edges, cities, sidings: vec![] }

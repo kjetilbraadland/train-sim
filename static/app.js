@@ -607,19 +607,68 @@ document.getElementById('btn-reset').onclick = () => {
   document.getElementById('screen-start').classList.add('show');
   toast('New game', 'good');
 };
-document.getElementById('btn-loop').onclick = () => {
-  // The engine parks a train forever when its route is exhausted. Give the
-  // train a multi-lap out-and-back route along the north line so it keeps
-  // running (and auto-trading) instead of stopping.
-  const t = lastState?.trains[0];
-  if (!t) return;
-  const circuit = [0, 1, 2, 3, 4, 5, 4, 3, 2, 1, 0];
-  let i = circuit.indexOf(t.node);
-  if (i < 0) i = 0;
-  const lap = circuit.slice(i).concat(circuit.slice(0, i + 1));
+// Build a multi-lap out-and-back route that covers the train's whole
+// connected track — the default map's north line *and* any network the
+// player has built (the M2 sandbox loop). The engine parks a train forever
+// when its route is exhausted, so we give it a closed walk that returns to
+// its start and repeats N laps.
+//
+// The walk is produced by a DFS that records the actual traversal (including
+// backtracking), so *every* consecutive pair of nodes is a real edge — which
+// is exactly what the engine's SetRoute validation requires (no
+// RouteDisconnected). The walk starts and ends at the train's node.
+function buildLoopRoute(startNode, map, laps = 8) {
+  if (!map) return null;
+  const adj = new Map();
+  for (const n of map.nodes) adj.set(n.id, []);
+  for (const e of map.edges) {
+    const a = adj.get(e.a), b = adj.get(e.b);
+    if (a) a.push(e.b);
+    if (b) b.push(e.a);
+  }
+  if (!adj.has(startNode)) return null;
+
+  // DFS with backtracking: push a node when we first reach it, push its
+  // parent when we backtrack. Every appended node is adjacent to the
+  // previous one, so the result is a valid closed walk.
+  // (Check `!== undefined`, NOT truthiness: node id 0 is falsy in JS, and a
+  // branch whose only unvisited neighbour is node 0 must still be taken.)
+  const walk = [startNode];
+  const visited = new Set([startNode]);
+  const stack = [startNode];
+  while (stack.length) {
+    const node = stack[stack.length - 1];
+    const next = (adj.get(node) || []).find(id => !visited.has(id));
+    if (next !== undefined) {
+      visited.add(next);
+      walk.push(next);
+      stack.push(next);
+    } else {
+      stack.pop();
+      if (stack.length) walk.push(stack[stack.length - 1]); // backtrack
+    }
+  }
+
+  // Repeat the closed walk N laps. Each lap after the first drops its leading
+  // node (== the previous lap's trailing node) so we never emit two identical
+  // consecutive nodes (which the engine would reject as disconnected).
   const route = [];
-  for (let l = 0; l < 8; l++) route.push(...lap);
+  for (let l = 0; l < laps; l++) {
+    route.push(...(l === 0 ? walk : walk.slice(1)));
+  }
+  return route;
+}
+
+document.getElementById('btn-loop').onclick = () => {
+  const t = lastState?.trains[0];
+  if (!t) return toast('Buy a train first (tool 3)', 'bad');
+  const route = buildLoopRoute(t.node, world.map, 8);
+  if (!route || route.length < 2) {
+    return toast('No connected track to loop — build track first', 'bad');
+  }
   cmd({ type: 'SetRoute', train_id: t.id, route });
+  sfx.build();
+  toast(`Loop route set · ${route.length} nodes over ${world.map.edges.length} edges`, 'good');
 };
 // ---------- loop ----------
 connect();
@@ -1104,5 +1153,6 @@ window.__ts = {
   floats: () => floatTexts.length,
   deliveries: () => deliveryCount,
   paused: () => paused,
+  buildLoopRoute,
 };
 

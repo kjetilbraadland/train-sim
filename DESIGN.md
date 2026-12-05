@@ -93,6 +93,7 @@ tunable; this is the v1 baseline.
 - [ ] Can the player delete placed objects (and get a refund)?
 - [ ] City supply/demand: fixed per city, or do they vary over time?
 - [ ] Max track (any cap), or unbounded?
+
 - [ ] **Trade board visibility (M2, 2026-11-30, labeled assumption).** The
       map's supply/demand is the whole game, but the client previously
       showed it only as colour-coded pips with no quantities, so the player
@@ -104,6 +105,13 @@ tunable; this is the v1 baseline.
       button toggles it) to avoid clutter, and cities are hover-only (not
       clickable) so building on a city's node still works. Pending owner
       confirmation on whether it should be always-on and where it lives.*
+
+- [ ] Save/restore (flagged 2026-12-03, ADR 0018 Proposed): the server now
+      persists the game to `save.json` every 10 s and resumes on restart.
+      Open: should *pausing* also trigger an immediate save? Should the
+      client show a "resumed from save" indicator? The 10 s cadence and
+      the `save.json` location are labeled engineering assumptions.
+
 
 > When an open question blocks work, the cron notes it here and in the daily
 > report, and proceeds with the minimal reasonable assumption *explicitly

@@ -167,4 +167,42 @@ mod tests {
         assert_eq!(t.cargo_qty(Goods::Coal), 0);
         assert_eq!(t.cargo_total(), 0);
     }
+
+    #[test]
+    fn state_round_trips_through_serialization() {
+        // The server persists the whole SimState to a JSON file and reloads
+        // it on startup (ADR 0018). This proves the round trip is faithful:
+        // a saved state deserializes to a byte-identical state, so a restart
+        // resumes exactly where it left off.
+        let mut s = SimState::new_game();
+        crate::command::apply(&mut s, &crate::Command::BuyTrain { node: 0 }).unwrap();
+        crate::command::apply(&mut s, &crate::Command::BuildTrack { from: 5, dir: 0 }).unwrap();
+        crate::command::apply(
+            &mut s,
+            &crate::Command::SetRoute { train_id: 1, route: vec![0, 1, 2, 3] },
+        )
+        .unwrap();
+        for _ in 0..100 {
+            crate::Sim::tick(&mut s);
+        }
+        let saved = serde_json::to_string(&s).unwrap();
+        let restored: SimState = serde_json::from_str(&saved).unwrap();
+        assert_eq!(
+            serde_json::to_string(&restored).unwrap(),
+            saved,
+            "a deserialized state must re-serialize identically"
+        );
+        // And the resumed state keeps ticking deterministically.
+        let mut a = restored;
+        let mut b = a.clone();
+        for _ in 0..50 {
+            crate::Sim::tick(&mut a);
+            crate::Sim::tick(&mut b);
+        }
+        assert_eq!(
+            serde_json::to_string(&a).unwrap(),
+            serde_json::to_string(&b).unwrap(),
+            "a restored state must stay deterministic"
+        );
+    }
 }

@@ -675,6 +675,15 @@ function buildLoopRoute(startNode, map, laps = 8) {
   return route;
 }
 
+document.getElementById('btn-stop').onclick = () => {
+  // Stop the first train: clear its route and park it (free, ADR 0019).
+  const t = lastState?.trains[0];
+  if (!t) return;
+  sfx.click();
+  cmd({ type: 'StopTrain', train_id: t.id });
+  toast(`Train ${t.id} stopped`);
+  setHint(`Train ${t.id} stopped — re-plan its route to restart it`);
+};
 document.getElementById('btn-loop').onclick = () => {
   const t = lastState?.trains[0];
   if (!t) return toast('Buy a train first (tool 3)', 'bad');

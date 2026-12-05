@@ -49,10 +49,15 @@ code or reports.
   sections without renaming.
 - **Track segment** — a placed piece of track (costs 20). In the grid model
   it is the edge between two adjacent cells.
+
 - **Siding** — a short dead-end branch track a train can pull onto so
   another can pass (costs 80). The player's main throughput tool (ADR 0016).
   A train parked in a siding is off the main line: it does not move, does
   not re-trade, and does not block the junction node.
+- **Stop train** — `StopTrain`: clear a train's route and park it at its
+  current node (free; ADR 0019). The train keeps its cargo and stays in the
+  game; the player can re-route it to restart it.
+
 - **City** — a station hub with a fixed **supply** (goods it produces) and
   **demand** (goods it wants).
 

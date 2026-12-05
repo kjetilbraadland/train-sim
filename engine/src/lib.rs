@@ -81,4 +81,8 @@ pub enum Command {
     /// Remove a train and refund `economy::TRAIN_COST`. Rejected while the
     /// train is moving (a moving train cannot be deleted mid-section). M2.
     DeleteTrain { train: u32 },
+    /// Stop a train: clear its route and park it at its current node. The
+    /// train stays in the game (it can be re-routed, or deleted once
+    /// delete/refund lands). Free — stopping costs nothing (ADR 0019). M2.
+    StopTrain { train_id: u32 },
 }

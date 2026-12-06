@@ -36,6 +36,9 @@ code or reports.
 - **Save file** — the server's copy of the full `SimState`, written to
   `save.json` (or `$TRAIN_SIM_SAVE`) every 100 ticks and reloaded on
   startup, so the game survives a server restart (ADR 0018).
+  A save written by an older engine version is *migrated* (missing
+  fields filled with safe defaults) instead of discarded, so a
+  schema-evolving deploy no longer wipes the game (ADR 0021).
 
 ## Map & network
 

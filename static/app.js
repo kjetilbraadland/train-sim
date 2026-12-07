@@ -433,6 +433,7 @@ function updateState(s) {
     document.getElementById('pause-score').textContent = st.score;
   }
   if (tradeVisible) renderTradeBoard(s);
+  if (fleetVisible) renderFleet(s);
 }
 
 // ---------- Trade board (the economy made visible) ----------
@@ -475,6 +476,66 @@ document.getElementById('btn-trade').onclick = () => {
   b.classList.toggle('paused', tradeVisible);
   document.getElementById('trade').classList.toggle('show', tradeVisible);
   if (tradeVisible && lastState) renderTradeBoard(lastState);
+};
+
+// ---------- Fleet (the fleet made visible, M2) ----------
+// A read-only, derived view of the trains in the snapshot the client
+// already receives each tick (mirrors the trade-board pattern). Lets the
+// player manage the whole fleet at a glance instead of hovering each
+// train: status, cargo, load/capacity, and position. No rules owned here.
+let fleetVisible = false;
+
+function trainStatus(t) {
+  // A parked train (in a siding) has BOTH edge and in_siding set
+  // (EnterSiding puts it on the siding's dead-end edge), so check
+  // in_siding first, or it would be mislabelled as 'moving'.
+  if (t.in_siding != null) return 'parked';
+  if (t.edge != null) return 'moving';
+  if (t.route && t.route.length > 0) return 'routed';
+  return 'idle';
+}
+
+function trainPosition(t) {
+  if (t.in_siding != null) return 'siding @ ' + t.in_siding;
+  if (t.edge != null) return 'on edge ' + t.edge;
+  return 'node ' + t.node;
+}
+
+function renderFleet(s) {
+  const el = document.getElementById('fleet');
+  if (!el) return;
+  const trains = s.trains.slice().sort((a, b) => a.id - b.id);
+  const summaryEl = document.getElementById('fleet-summary');
+  const rowsEl = document.getElementById('fleet-rows');
+  if (trains.length === 0) {
+    summaryEl.textContent = '';
+    rowsEl.innerHTML = '<div class="row"><span>No trains yet \u2014 <b>Buy train</b> (3)</span></div>';
+    return;
+  }
+  const counts = { moving: 0, parked: 0, routed: 0, idle: 0 };
+  for (const t of trains) counts[trainStatus(t)]++;
+  summaryEl.innerHTML =
+    trains.length + ' trains \u00b7 ' + counts.moving + ' moving \u00b7 ' +
+    counts.parked + ' parked \u00b7 ' + counts.routed + ' routed \u00b7 ' +
+    counts.idle + ' idle';
+  rowsEl.innerHTML = trains.map(t => {
+    const loaded = t.cargo.reduce((a, [, q]) => a + q, 0);
+    const cargo = t.cargo.map(([g, q]) => g + '\u00d7' + q).join(' ') || '\u2014';
+    const st = trainStatus(t);
+    return '<div class="row"><span>#' + t.id +
+      ' <small class="fleet-' + st + '">' + st + '</small></span>' +
+      '<b>' + cargo + ' \u00b7 ' + loaded + '/' + t.capacity + '</b></div>' +
+      '<div class="row sub"><span>pos</span><span>' + trainPosition(t) + '</span></div>';
+  }).join('');
+}
+
+document.getElementById('btn-fleet').onclick = () => {
+  sfx.click();
+  fleetVisible = !fleetVisible;
+  const b = document.getElementById('btn-fleet');
+  b.classList.toggle('paused', fleetVisible);
+  document.getElementById('fleet').classList.toggle('show', fleetVisible);
+  if (fleetVisible && lastState) renderFleet(lastState);
 };
 
 // ---------- feedback: toasts, sound, floating text ----------

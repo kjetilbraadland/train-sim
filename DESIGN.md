@@ -123,6 +123,11 @@ tunable; this is the v1 baseline.
       Open: should *pausing* also trigger an immediate save? Should the
       client show a "resumed from save" indicator? The 10 s cadence and
       the `save.json` location are labeled engineering assumptions.
+      *Schema evolution (flagged 2026-12-06, ADR 0021 Proposed): a
+      save written by an older engine version is migrated (missing
+      fields filled with safe defaults) instead of discarded, so a
+      deploy that adds engine fields no longer wipes the game.
+      Pending owner confirmation.*
 
 
 - [ ] **Stop train** — a routed train previously could not be stopped short

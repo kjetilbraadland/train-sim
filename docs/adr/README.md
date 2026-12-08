@@ -61,4 +61,5 @@ against it. To change a decision, write a new ADR that supersedes the old one
 | [0018](0018-save-file-persistence.md) | Game state persists across server restarts (save.json) | Proposed |
 | [0019](0019-stop-train.md) | Stop train: clear route, park at node (free) | Proposed |
 | [0020](0020-city-economy-variability.md) | Economy variability: city supply/demand re-roll over time | Proposed |
+| [0021](0021-save-schema-migration.md) | Save files survive engine schema changes (migration, not wipe) | Proposed |
 

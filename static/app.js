@@ -828,20 +828,23 @@ function setMode(mode) {
   document.querySelectorAll('#hotbar .tool').forEach(b =>
     b.classList.toggle('active', b.dataset.mode === mode));
   document.getElementById('context').classList.toggle('route', mode === 'route');
-  document.getElementById('context').classList.toggle('siding', false);
+  document.getElementById('context').classList.toggle('train', false);
   setHint(MODE_HINTS[mode]);
   updateModeStatus();
 }
 
-// Show the enter/exit siding controls for a train (select mode only).
-function showSidingContext(trainId) {
+// Show the per-train controls for a train (select mode only): loop route,
+// stop, and siding enter/exit. This is how the player manages each train
+// in the fleet individually (the "Loop route" / "Stop train" menu buttons
+// only target the first train).
+function showTrainContext(trainId) {
   ui.sidingTrain = trainId;
-  document.getElementById('context').classList.add('siding');
+  document.getElementById('context').classList.add('train');
   const t = lastState?.trains?.find(x => x.id === trainId);
   const inSiding = t?.in_siding != null;
   setHint(inSiding
     ? `Train ${trainId} is parked in a siding — "Return to main line" to send it back`
-    : `Train ${trainId} — "Divert to siding" parks it off the line (if a siding is at its node)`);
+    : `Train ${trainId} — Loop route · Stop · "Divert to siding" (if a siding is at its node)`);
 }
 
 function updateModeStatus() {
@@ -1189,8 +1192,9 @@ function onTrainClick(trainId) {
     return;
   }
   if (ui.mode === 'select') {
-    // Select mode: show the siding enter/exit controls for this train.
-    showSidingContext(trainId);
+    // Select mode: show the per-train controls (loop / stop / siding) for
+    // this train.
+    showTrainContext(trainId);
   }
 }
 
@@ -1240,6 +1244,32 @@ document.getElementById('btn-route-clear').onclick = () => {
   ui.route = [];
   clearRoutePreview();
   updateModeStatus();
+};
+
+// Per-train controls (shown when a train is selected in select mode).
+// These let the player manage *any* train in the fleet, not just the first
+// (the "Loop route" / "Stop train" menu buttons target trains[0]).
+document.getElementById('btn-train-loop').onclick = () => {
+  const t = lastState?.trains?.find(x => x.id === ui.sidingTrain);
+  if (!t) return;
+  if (t.in_siding != null) {
+    return toast(`Train ${t.id} is parked in a siding — return it to the main line first`, 'bad');
+  }
+  const route = buildLoopRoute(t.node, world.map, 8);
+  if (!route || route.length < 2) {
+    return toast('No connected track to loop — build track first', 'bad');
+  }
+  cmd({ type: 'SetRoute', train_id: t.id, route });
+  sfx.build();
+  toast(`Loop route set for train ${t.id} · ${route.length} nodes`, 'good');
+};
+document.getElementById('btn-train-stop').onclick = () => {
+  const t = lastState?.trains?.find(x => x.id === ui.sidingTrain);
+  if (!t) return;
+  sfx.click();
+  cmd({ type: 'StopTrain', train_id: t.id });
+  toast(`Train ${t.id} stopped`);
+  setHint(`Train ${t.id} stopped — re-plan its route to restart it`);
 };
 
 // Siding enter/exit controls (shown when a train is selected in select mode).

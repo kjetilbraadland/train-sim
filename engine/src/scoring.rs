@@ -77,7 +77,7 @@ mod tests {
             id: 0, node: 0, edge: None, progress: 0.0, speed: 15.0,
             route: vec![0, 1, 2, 3], route_idx: 1, cargo: vec![],
             capacity: 8, held_by_signal: false, just_arrived: false,
-            traded_at: None, in_siding: None,
+            traded_at: None, in_siding: None, earned: 0,
         });
         for _ in 0..700 {
             crate::Sim::tick(&mut s);

@@ -18,8 +18,8 @@ code or reports.
 - **Command** — a player intent the client sends to the server (tagged enum:
   `NewGame`, `SetPaused`, `SetSpeed`, `SetRoute`, `Load`, `Unload`,
   `BuyTrain`, `BuildTrack`, `BuildSignal`, `BuildSiding`, `EnterSiding`,
-  `ExitSiding`, `DeleteTrack`, `DeleteSignal`, `DeleteTrain`). Applied by
-  `command::apply`
+  `ExitSiding`, `DeleteTrack`, `DeleteSignal`, `DeleteTrain`, `StopTrain`).
+  Applied by `command::apply`
   in the engine — the server owns no rules.
 - **CmdError** — the error a rejected command returns (e.g.
   `InsufficientFunds`, `UnknownNode`, `UnknownTrain`, `UnsupportedMap`,
@@ -94,6 +94,14 @@ code or reports.
 - **Money** — the single currency. Earned from deliveries (+10/unit), spent
   on track/signals/sidings/trains (ADR 0007). No train cap: train count
   is limited only by money (ADR 0014); train speed is fixed (ADR 0013).
+- **Earned (per train)** — the delivery revenue a train has generated since
+  it was bought: units delivered × `DELIVERY_REWARD` (ADR 0007), gross —
+  not net of build costs (track is shared, so cost attribution is the
+  owner's call). Engine field `Train.earned`, incremented exactly where
+  deliveries pay out (`Sim::auto_trade`); shown per train in the fleet
+  panel so the player can see which trains pay for themselves (M2
+  economic depth). Saves written before the field existed migrate to 0
+  (ADR 0021). Labeled assumption (2026-12-10), pending owner confirmation.
 
 
 

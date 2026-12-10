@@ -46,6 +46,12 @@ pub struct Train {
     /// it must return to (ADR 0016). A set `in_siding` means the siding at
     /// that node is occupied (one train per siding).
     pub in_siding: Option<u32>,
+    /// Delivery revenue this train has earned since it was bought: gross
+    /// money from unloading (`DELIVERY_REWARD` per delivered unit, ADR
+    /// 0007). Not net of build costs — track is shared, so cost attribution
+    /// is the owner's call (DESIGN.md §8). A display stat for the fleet
+    /// panel (M2 economic depth): it changes no rule and no number.
+    pub earned: u32,
 }
 
 impl Train {
@@ -162,7 +168,7 @@ mod tests {
             id: 0, node: 0, edge: None, progress: 0.0, speed: 10.0,
             route: vec![], route_idx: 0, cargo: vec![], capacity: 10,
             held_by_signal: false, just_arrived: false, traded_at: None,
-            in_siding: None,
+            in_siding: None, earned: 0,
         };
         t.set_cargo(Goods::Coal, 3);
         assert_eq!(t.cargo_qty(Goods::Coal), 3);

@@ -187,6 +187,11 @@ impl Sim {
                 t.set_cargo(*g, have - qty);
                 state.score += qty;
                 state.money += qty * crate::economy::DELIVERY_REWARD;
+                // Per-train revenue (M2 economic depth): attribute the
+                // payout to the train that delivered it, so the fleet panel
+                // can show which train earns what. Same reward, same tick —
+                // no rule change, determinism preserved.
+                t.earned += qty * crate::economy::DELIVERY_REWARD;
             }
 
             // Load: fill capacity from supply.
@@ -279,6 +284,7 @@ mod tests {
                 just_arrived: false,
                 traded_at: None,
                 in_siding: None,
+                earned: 0,
             }],
             signals: vec![],
             sidings: vec![],
@@ -362,6 +368,7 @@ mod tests {
                 just_arrived: false,
                 traded_at: None,
                 in_siding: None,
+                earned: 0,
             });
             // Move the first train to node 1 (edge 0 is 300 m at 15 m/s = 200 ticks).
         for _ in 0..200 {
@@ -397,6 +404,31 @@ mod tests {
         // The train should have unloaded Coal at City B (demand Coal=3).
         assert!(s.score >= 3, "score should be >= 3, got {}", s.score);
         assert!(s.money >= 30, "money should be >= 30, got {}", s.money);
+    }
+
+    #[test]
+    fn train_earned_tracks_delivery_revenue() {
+        let mut s = fresh();
+        // Same deterministic run as auto_trade_earns_score_and_money: the
+        // train delivers Coal and gets paid DELIVERY_REWARD per unit. The
+        // per-train `earned` stat must attribute exactly that payout —
+        // with a single train, it earned every delivery unit.
+        for _ in 0..700 {
+            Sim::tick(&mut s);
+        }
+        assert!(s.score >= 3, "score should be >= 3, got {}", s.score);
+        assert_eq!(
+            s.trains[0].earned,
+            s.score * crate::economy::DELIVERY_REWARD,
+            "earned must equal the delivery revenue (score * reward)"
+        );
+    }
+
+    #[test]
+    fn bought_train_starts_with_zero_earned() {
+        let mut s = SimState::new_game();
+        crate::command::apply(&mut s, &crate::Command::BuyTrain { node: 0 }).unwrap();
+        assert_eq!(s.trains[0].earned, 0, "a new train has earned nothing yet");
     }
 
     #[test]

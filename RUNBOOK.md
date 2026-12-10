@@ -66,3 +66,13 @@ branch. If nothing changed, say what you found and recommend next.
   (then `systemctl restart train-sim`).
 - Never push to main. Never merge.
 - Always open a PR for the branch (so the owner can review the diff on GitHub).
+
+## Deploy pitfalls (learned 2026-12-10)
+- **index.html is EMBEDDED in the binary** (`include_str!("../../static/index.html")` in server/src/main.rs).
+  Editing static/index.html does NOT take effect until `cargo build --release && systemctl restart train-sim`.
+  app.js / models ARE served from disk (ServeDir fallback) — frontend JS/model iteration needs no rebuild.
+- Symptom of stale embedded HTML: new app.js references a button id that does not exist in the served HTML →
+  module dies at `getElementById(...).onclick` → `window.__ts` missing, but HUD still updates (ws setup runs
+  earlier). Debug via: `import("/app.js?dbg=1").catch(e => console stack)` in the browser console.
+- Landscape rebuild (phase 3) runs on every map change: ~50-150 ms client hitch per build action at current
+  map sizes. If late-game maps grow large, add a spatial hash to tree scatter / cache terrain per corridor.

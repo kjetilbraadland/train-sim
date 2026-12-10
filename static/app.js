@@ -1237,9 +1237,9 @@ const pointerNdc = new THREE.Vector2();
 
 const MODE_HINTS = {
   select: 'Pick a tool above, then click the map · Esc cancels',
-  track: 'Track: click a node, then a green direction to lay 300 m track (20)',
+  track: 'Track: click a node, then a direction — it runs to the first node on that line (20)',
   signal: 'Signal: click a node, then a green neighbour to place a signal (50)',
-  siding: 'Siding: click a node, then a green direction to lay a passing siding (80)',
+  siding: 'Siding: click a node, then a direction to lay a passing siding (80)',
   train: 'Train: click any node to buy a train there (200)',
   route: 'Route: click a train, then track nodes; Confirm sends the plan',
   demolish: 'Demolish: click track / a signal / a stopped train to remove it (full refund)',
@@ -1387,6 +1387,26 @@ function gridStep(dir) {
   return m ? [m[0] * 300, m[1] * 300] : null;
 }
 
+// Mirrors engine::map::first_node_along_ray (ray-connect builder): the
+// nearest node within RAY_CORRIDOR perpendicular offset along the ray,
+// however far — build previews must match the engine exactly.
+const RAY_CORRIDOR = 40;
+function firstNodeAlongRay(origin, step) {
+  const len = Math.hypot(step[0], step[1]);
+  if (!len) return null;
+  const ux = step[0] / len, uy = step[1] / len;
+  let best = null;
+  for (const n of (world.map?.nodes || [])) {
+    const rx = n.pos[0] - origin[0], ry = n.pos[1] - origin[1];
+    const t = rx * ux + ry * uy;
+    if (t <= 1) continue;
+    const perp = Math.sqrt(Math.max(0, rx * rx + ry * ry - t * t));
+    if (perp > RAY_CORRIDOR) continue;
+    if (!best || t < best[1]) best = [n.id, t];
+  }
+  return best;
+}
+
 function nodeById(id) { return world.map?.nodes?.find(n => n.id === id); }
 
 function nearNode(pos, eps = 25) {
@@ -1406,10 +1426,15 @@ function showTrackGhosts(nodeId) {
   for (let d = 0; d < 8; d++) {
     const st = gridStep(d);
     if (!st) continue;
-    const tp = new THREE.Vector3(fp.x + st[0], 2, fp.z + st[1]);
-    const near = nearNode([fp.x + st[0], fp.z + st[1]]);
-    const edgeExists = near && world.map.edges.some(
-      e => (e.a === nodeId && e.b === near.id) || (e.b === nodeId && e.a === near.id));
+    // Ray-connect preview (mirrors the engine): the ghost runs to the first
+    // node along the line — however far — else one grid step out.
+    const hit = firstNodeAlongRay([fp.x, fp.z], st);
+    const targetNode = hit ? nodeById(hit[0]) : null;
+    const tp = targetNode
+      ? new THREE.Vector3(targetNode.pos[0], 2, targetNode.pos[1])
+      : new THREE.Vector3(fp.x + st[0], 2, fp.z + st[1]);
+    const edgeExists = targetNode && world.map.edges.some(
+      e => (e.a === nodeId && e.b === targetNode.id) || (e.b === nodeId && e.a === targetNode.id));
     const ok = !edgeExists;
     const grp = new THREE.Group();
     grp.userData.tag = { kind: 'ghost-track', dir: d, ok };
@@ -1468,10 +1493,14 @@ function showSidingGhosts(nodeId) {
   for (let d = 0; d < 8; d++) {
     const st = gridStep(d);
     if (!st) continue;
-    const tp = new THREE.Vector3(fp.x + st[0], 2, fp.z + st[1]);
-    const near = nearNode([fp.x + st[0], fp.z + st[1]]);
-    const edgeExists = near && world.map.edges.some(
-      e => (e.a === nodeId && e.b === near.id) || (e.b === nodeId && e.a === near.id));
+    // Ray-connect preview (mirrors the engine), same rule as track ghosts.
+    const hit = firstNodeAlongRay([fp.x, fp.z], st);
+    const targetNode = hit ? nodeById(hit[0]) : null;
+    const tp = targetNode
+      ? new THREE.Vector3(targetNode.pos[0], 2, targetNode.pos[1])
+      : new THREE.Vector3(fp.x + st[0], 2, fp.z + st[1]);
+    const edgeExists = targetNode && world.map.edges.some(
+      e => (e.a === nodeId && e.b === targetNode.id) || (e.b === nodeId && e.a === targetNode.id));
     const ok = !edgeExists && !alreadySiding;
     const grp = new THREE.Group();
     grp.userData.tag = { kind: 'ghost-siding', dir: d, ok };

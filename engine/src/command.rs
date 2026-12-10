@@ -7,10 +7,6 @@ use crate::state::{Signal, SimState, Train};
 use crate::map::{Edge, Node};
 use crate::Command;
 
-/// How close (m) a grid-step target cell must be to an existing node to
-/// connect to it instead of creating a duplicate node.
-const NODE_MATCH_EPS: f64 = 25.0;
-
 /// Error from a rejected command (insufficient funds, unknown id, ...).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CmdError {
@@ -222,24 +218,33 @@ pub fn apply(state: &mut SimState, cmd: &Command) -> Result<(), CmdError> {
                     have: state.money,
                 });
             }
-            // Target cell: snap to an existing node if one is close enough,
-            // otherwise create a node there.
-            let target_pos = [
-                anchor.pos[0] + step[0],
-                anchor.pos[1] + step[1],
-            ];
-            let target = match crate::map::node_near(&state.map, target_pos, NODE_MATCH_EPS) {
-                Some(id) => id,
-                None => {
-                    let id = state.map.nodes.iter().map(|n| n.id).max().unwrap_or(0) + 1;
-                    state.map.nodes.push(Node {
-                        id,
-                        pos: target_pos,
-                        city: None,
-                    });
-                    id
-                }
-            };
+            // Ray-connect: aim at the first node along this direction,
+            // however far, and only create a fresh node one grid step out
+            // when the ray is empty. A fixed step plus a tiny snap eps used
+            // to leave stubs short of nodes spaced beyond GRID_STEP (the
+            // default map's cross-connections are 350 m apart).
+            let target =
+                match crate::map::first_node_along_ray(
+                    &state.map,
+                    anchor.pos,
+                    step,
+                    crate::map::RAY_CORRIDOR,
+                ) {
+                    Some((id, _)) => id,
+                    None => {
+                        let target_pos = [
+                            anchor.pos[0] + step[0],
+                            anchor.pos[1] + step[1],
+                        ];
+                        let id = state.map.nodes.iter().map(|n| n.id).max().unwrap_or(0) + 1;
+                        state.map.nodes.push(Node {
+                            id,
+                            pos: target_pos,
+                            city: None,
+                        });
+                        id
+                    }
+                };
             if state.map.edge_between(*from, target).is_some() {
                 return Err(CmdError::DuplicateEdge(*from, target));
             }
@@ -324,23 +329,30 @@ pub fn apply(state: &mut SimState, cmd: &Command) -> Result<(), CmdError> {
                     have: state.money,
                 });
             }
-            // Target cell: snap to an existing node if close, else create one.
-            let target_pos = [
-                anchor.pos[0] + step[0],
-                anchor.pos[1] + step[1],
-            ];
-            let end_node = match crate::map::node_near(&state.map, target_pos, NODE_MATCH_EPS) {
-                Some(id) => id,
-                None => {
-                    let id = state.map.nodes.iter().map(|n| n.id).max().unwrap_or(0) + 1;
-                    state.map.nodes.push(Node {
-                        id,
-                        pos: target_pos,
-                        city: None,
-                    });
-                    id
-                }
-            };
+            // Ray-connect (same rule as BuildTrack): the siding branch runs
+            // to the first node along the direction, else one grid step out.
+            let end_node =
+                match crate::map::first_node_along_ray(
+                    &state.map,
+                    anchor.pos,
+                    step,
+                    crate::map::RAY_CORRIDOR,
+                ) {
+                    Some((id, _)) => id,
+                    None => {
+                        let target_pos = [
+                            anchor.pos[0] + step[0],
+                            anchor.pos[1] + step[1],
+                        ];
+                        let id = state.map.nodes.iter().map(|n| n.id).max().unwrap_or(0) + 1;
+                        state.map.nodes.push(Node {
+                            id,
+                            pos: target_pos,
+                            city: None,
+                        });
+                        id
+                    }
+                };
             // The siding branch must not overlap an existing (main or siding)
             // edge between the anchor and the end node.
             let overlap = state.map.edges.iter().any(|e| {
@@ -515,6 +527,54 @@ mod tests {
         // The default map flags 6 edges with signals; new_game derives one
         // signal per flagged edge.
         assert_eq!(s.signals.len(), 6);
+    }
+
+    // -- ray-connect builder ------------------------------------------------
+    // Track must reach the first node along the build ray however far, not
+    // stop one grid step short (the default map's cross-connections are
+    // 350 m apart while GRID_STEP is 300 m).
+
+    #[test]
+    fn build_track_connects_to_first_node_along_ray() {
+        // Node 1 (450,1150); node 7 (450,450) sits 700 m due south — more
+        // than two grid steps — with nothing between them on that line.
+        let mut s = SimState::new_game();
+        let nodes_before = s.map.nodes.len();
+        apply(&mut s, &Command::BuildTrack { from: 1, dir: 3 }).unwrap(); // 3 = S
+        assert!(
+            s.map.edge_between(1, 7).is_some(),
+            "ray build must connect node 1 to node 7 (700 m south)"
+        );
+        assert_eq!(
+            s.map.nodes.len(),
+            nodes_before,
+            "no new node when one already sits along the ray"
+        );
+        assert_eq!(s.money, 480, "one flat track charge");
+    }
+
+    #[test]
+    fn build_track_creates_node_when_ray_is_empty() {
+        // Node 0 (150,1150) heading west: no node on that line, so a fresh
+        // node appears one grid step out.
+        let mut s = SimState::new_game();
+        let nodes_before = s.map.nodes.len();
+        apply(&mut s, &Command::BuildTrack { from: 0, dir: 1 }).unwrap(); // 1 = W
+        assert_eq!(s.map.nodes.len(), nodes_before + 1);
+        assert_eq!(s.map.nodes.last().unwrap().pos, [-150.0, 1150.0]);
+    }
+
+    #[test]
+    fn build_track_duplicate_ray_connection_rejected() {
+        // Node 2 (750,1150) south hits node 12 (750,800), already linked by
+        // edge 10 — rejected as a duplicate instead of laying a parallel stub.
+        let mut s = SimState::new_game();
+        let money = s.money;
+        assert_eq!(
+            apply(&mut s, &Command::BuildTrack { from: 2, dir: 3 }),
+            Err(CmdError::DuplicateEdge(2, 12))
+        );
+        assert_eq!(s.money, money, "rejected build charges nothing");
     }
 
     #[test]

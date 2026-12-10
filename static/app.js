@@ -106,34 +106,313 @@ updateShadowCamera();
 const hemi = new THREE.HemisphereLight(0xbdd4f0, 0x4a4234, 0.15);
 scene.add(hemi);
 
-// ---------- ground ----------
-function makeGroundTexture() {
+// ---------- landscape: rolling Postman-Pat hills, trees and tunnels ----------
+// Deterministic value noise — the same map always grows the same hills (no
+// Math.random in world gen, so reloads and replays look identical).
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function hash2(ix, iz, seed) {
+  let h = (Math.imul(ix, 374761393) + Math.imul(iz, 668265263) + Math.imul(seed, 144665)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+function vnoise(x, z, seed) {
+  const ix = Math.floor(x), iz = Math.floor(z);
+  const fx = x - ix, fz = z - iz;
+  const sx = fx * fx * (3 - 2 * fx), sz = fz * fz * (3 - 2 * fz);
+  const a = hash2(ix, iz, seed), b = hash2(ix + 1, iz, seed);
+  const c = hash2(ix, iz + 1, seed), d = hash2(ix + 1, iz + 1, seed);
+  return a + (b - a) * sx + (c - a) * sz + (a - b - c + d) * sx * sz;
+}
+function fbm(x, z, seed, oct) {
+  let v = 0, amp = 0.5, f = 1;
+  for (let i = 0; i < oct; i++) { v += amp * vnoise(x * f, z * f, seed + i * 101); f *= 2.07; amp *= 0.48; }
+  return v;
+}
+function smoothstep(e0, e1, x) {
+  const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
+  return t * t * (3 - 2 * t);
+}
+function distToSeg(px, pz, ax, az, bx, bz) {
+  const dx = bx - ax, dz = bz - az;
+  const l2 = dx * dx + dz * dz;
+  let t = l2 > 0 ? ((px - ax) * dx + (pz - az) * dz) / l2 : 0;
+  t = Math.min(1, Math.max(0, t));
+  return Math.hypot(px - (ax + t * dx), pz - (az + t * dz));
+}
+
+// Distance-to-railway helper: 0 on track/station pads, growing away from them.
+// The terrain keeps a flat corridor along the network and only rolls into hills
+// beyond — and since the landscape is rebuilt on every map change, freshly laid
+// track always gets its own cutting carved for it.
+function railDistFactory(map) {
+  const posOf = new Map();
+  for (const n of (map && map.nodes) || []) posOf.set(n.id, n.pos);
+  const segs = [];
+  for (const e of (map && map.edges) || []) {
+    const a = posOf.get(e.a), b = posOf.get(e.b);
+    if (a && b) segs.push([a[0], a[1], b[0], b[1]]);
+  }
+  const nodes = ((map && map.nodes) || []).map((n) => n.pos);
+  return function (x, z) {
+    let d = Infinity;
+    for (const s of segs) d = Math.min(d, distToSeg(x, z, s[0], s[1], s[2], s[3]));
+    for (const p of nodes) d = Math.min(d, Math.max(0, Math.hypot(x - p[0], z - p[1]) - 90));
+    return d;
+  };
+}
+
+const TERRAIN_W = 12000, TERRAIN_H = 9000, TERRAIN_SX = 168, TERRAIN_SZ = 126;
+// Picture-book greens: deep hollows -> saturated mid-grass -> sun-bleached tops.
+const C_HOLLOW = new THREE.Color(0x47702f);
+const C_GRASS = new THREE.Color(0x6aa63f);
+const C_TOP = new THREE.Color(0xa3c95e);
+const C_PATCH = new THREE.Color(0xbdbf62);
+
+function hillHeight(x, z, d) {
+  const mask = smoothstep(170, 820, d);
+  const big = fbm(x / 950 + 11.3, z / 950 - 7.1, 7, 3);
+  const small = fbm(x / 300 - 3.7, z / 300 + 5.9, 13, 2);
+  return mask * (big * 330 + small * 55 - 85);
+}
+
+function makeMeadowTexture() {
   const c = document.createElement('canvas');
   c.width = c.height = 512;
   const ctx = c.getContext('2d');
-  ctx.fillStyle = '#4a5548';
+  ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, 512, 512);
-  for (let i = 0; i < 12000; i++) {
-    const x = Math.random() * 512, y = Math.random() * 512;
-    const g = 55 + Math.random() * 60;
-    ctx.fillStyle = `rgba(${(g * 0.9) | 0},${g | 0},${(g * 0.7) | 0},${0.12 + Math.random() * 0.22})`;
-    ctx.fillRect(x, y, 1 + Math.random() * 3, 1 + Math.random() * 3);
+  const rnd = mulberry32(99);
+  for (let i = 0; i < 6000; i++) {
+    const v = (215 + rnd() * 40) | 0;
+    ctx.fillStyle = `rgba(${v},${v},${(v * 0.92) | 0},${(0.1 + rnd() * 0.25).toFixed(2)})`;
+    ctx.fillRect(rnd() * 512, rnd() * 512, 1 + rnd() * 3, 1 + rnd() * 3);
   }
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.repeat.set(48, 32);
+  t.repeat.set(64, 48);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = renderer.capabilities.getMaxAnisotropy();
   return t;
 }
+
+// The terrain mesh persists for the page lifetime (so the __ts debug hook keeps
+// pointing at it); every map rebuild swaps in freshly displaced geometry.
 const ground = new THREE.Mesh(
-  new THREE.PlaneGeometry(12000, 9000),
-  new THREE.MeshStandardMaterial({ map: makeGroundTexture(), color: 0x77836b, roughness: 1, metalness: 0 })
+  new THREE.BufferGeometry(),
+  new THREE.MeshStandardMaterial({ map: makeMeadowTexture(), vertexColors: true, roughness: 1, metalness: 0 })
 );
-ground.rotation.x = -Math.PI / 2;
 ground.receiveShadow = true;
-ground.userData.noShadowCast = true;
+ground.userData.noShadowCast = true; // hills shade via their normals; the 4k shadow frustum stays for props
 scene.add(ground);
+
+function buildTerrainGeometry(map) {
+  const dist = railDistFactory(map);
+  const geo = new THREE.PlaneGeometry(TERRAIN_W, TERRAIN_H, TERRAIN_SX, TERRAIN_SZ);
+  geo.rotateX(-Math.PI / 2); // bake the rotation: positions are already world XZ
+  const pos = geo.attributes.position;
+  const colors = new Float32Array(pos.count * 3);
+  const col = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), z = pos.getZ(i);
+    const h = map ? hillHeight(x, z, dist(x, z)) : 0;
+    pos.setY(i, h);
+    const t = Math.min(1, Math.max(0, (h + 70) / 300));
+    col.copy(C_HOLLOW).lerp(C_GRASS, Math.min(1, t * 1.7)).lerp(C_TOP, Math.max(0, t - 0.55) * 1.8);
+    // Two-scale dry-meadow patches read as farm fields from above.
+    const patch = fbm(x / 420 + 3.1, z / 420 - 1.7, 29, 2);
+    if (patch > 0.54) col.lerp(C_PATCH, Math.min(0.65, (patch - 0.54) * 2.2));
+    const field = fbm(x / 760 - 6.3, z / 760 + 2.9, 53, 2);
+    if (field > 0.55) col.lerp(C_PATCH, Math.min(0.5, (field - 0.55) * 1.8));
+    colors[i * 3] = col.r; colors[i * 3 + 1] = col.g; colors[i * 3 + 2] = col.b;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// ---------- trees: instanced, deterministically scattered over the hills ----------
+const landscapeProps = { trees: [], tunnels: [] };
+
+function disposeProps(list) {
+  for (const o of list) {
+    scene.remove(o);
+    o.traverse((m) => {
+      if (m.geometry) m.geometry.dispose();
+      const mats = m.material ? (Array.isArray(m.material) ? m.material : [m.material]) : [];
+      for (const mm of mats) mm.dispose();
+    });
+    if (o.dispose) o.dispose(); // InstancedMesh instance buffers
+  }
+  list.length = 0;
+}
+
+function buildTrees(map) {
+  if (!map) return;
+  const dist = railDistFactory(map);
+  const rnd = mulberry32(((((map.nodes.length * 7919 + map.edges.length * 104729) >>> 0) + 12345) | 0));
+  const placed = [];
+  const scatter = (count, spacing, minRail) => {
+    const out = [];
+    let guard = count * 50;
+    while (out.length < count && guard-- > 0) {
+      const x = (rnd() - 0.5) * (TERRAIN_W - 500);
+      const z = (rnd() - 0.5) * (TERRAIN_H - 500);
+      if (dist(x, z) < minRail) continue;
+      // Grove clustering: a slow density noise makes copses and clearings
+      // instead of a uniform sprinkling — more storybook, less confetti.
+      if (fbm(x / 620 + 9.2, z / 620 - 4.4, 41, 2) < 0.38) continue;
+      let ok = true;
+      for (const p of placed) {
+        const dx = p[0] - x, dz = p[1] - z;
+        if (dx * dx + dz * dz < spacing * spacing) { ok = false; break; }
+      }
+      if (!ok) continue;
+      placed.push([x, z]);
+      out.push([x, hillHeight(x, z, dist(x, z)) - 1.5, z, 1.05 + rnd() * 0.95, rnd()]);
+    }
+    return out;
+  };
+  const broadleaf = scatter(460, 78, 260);
+  const firs = scatter(320, 78, 260);
+  if (!broadleaf.length && !firs.length) return;
+
+  const trunkGeo = new THREE.CylinderGeometry(0.9, 1.4, 8, 6);
+  const leafGeo = new THREE.IcosahedronGeometry(6.4, 1);
+  const firGeo = new THREE.ConeGeometry(5.2, 12, 7);
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6b4a2f, roughness: 1 });
+  const leafMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 });
+  const firMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 });
+
+  const m4 = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const up = new THREE.Vector3(0, 1, 0);
+  const v = new THREE.Vector3();
+  const sc = new THREE.Vector3();
+  const col = new THREE.Color();
+
+  const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, broadleaf.length + firs.length);
+  const leaves = new THREE.InstancedMesh(leafGeo, leafMat, Math.max(1, broadleaf.length));
+  const cones = new THREE.InstancedMesh(firGeo, firMat, Math.max(1, firs.length));
+  let ti = 0;
+  broadleaf.forEach((p, i) => {
+    const [x, y, z, s, r] = p;
+    q.setFromAxisAngle(up, r * 6.283);
+    m4.compose(v.set(x, y + 4 * s, z), q, sc.set(s, s, s));
+    trunks.setMatrixAt(ti++, m4);
+    const cs = s * (0.9 + r * 0.35);
+    m4.compose(v.set(x, y + 11 * s, z), q, sc.set(cs, s * (0.85 + r * 0.3), cs));
+    leaves.setMatrixAt(i, m4);
+    col.setHSL(0.25 + (r - 0.5) * 0.05, 0.55, 0.34 + r * 0.18);
+    leaves.setColorAt(i, col);
+  });
+  firs.forEach((p, i) => {
+    const [x, y, z, s, r] = p;
+    q.setFromAxisAngle(up, r * 6.283);
+    m4.compose(v.set(x, y + 4 * s, z), q, sc.set(s * 0.8, s, s * 0.8));
+    trunks.setMatrixAt(ti++, m4);
+    const fs = s * (0.9 + r * 0.45);
+    m4.compose(v.set(x, y + 5 * s + 6 * fs, z), q, sc.set(fs, fs, fs));
+    cones.setMatrixAt(i, m4);
+    col.setHSL(0.32 + (r - 0.5) * 0.04, 0.45, 0.24 + r * 0.12);
+    cones.setColorAt(i, col);
+  });
+  trunks.instanceMatrix.needsUpdate = true;
+  leaves.instanceMatrix.needsUpdate = true;
+  cones.instanceMatrix.needsUpdate = true;
+  scene.add(trunks, leaves, cones);
+  landscapeProps.trees.push(trunks, leaves, cones);
+}
+
+// ---------- tunnels: grassy mounds with stone portals on the longest straights ----------
+function buildTunnels(map) {
+  if (!map) return;
+  const posOf = new Map();
+  for (const n of map.nodes) posOf.set(n.id, n.pos);
+  const cityNodes = new Set((map.cities || []).map((c) => c.station));
+  const cands = [];
+  for (const e of map.edges) {
+    const a = posOf.get(e.a), b = posOf.get(e.b);
+    if (!a || !b) continue;
+    if (cityNodes.has(e.a) || cityNodes.has(e.b)) continue; // keep station plazas clear
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (len < 300) continue;
+    const mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2;
+    let clear = true;
+    for (const n of map.nodes) { // portals must not swallow junctions
+      if (n.id === e.a || n.id === e.b) continue;
+      if (Math.hypot(n.pos[0] - mx, n.pos[1] - mz) < 220) { clear = false; break; }
+    }
+    if (!clear) continue;
+    cands.push({ ax: a[0], az: a[1], bx: b[0], bz: b[1], len, mx, mz });
+  }
+  cands.sort((p, q2) => q2.len - p.len);
+  const picked = [];
+  for (const c of cands) {
+    if (picked.length >= 2) break;
+    if (picked.every((p) => Math.hypot(p.mx - c.mx, p.mz - c.mz) >= 340)) picked.push(c);
+  }
+  if (!picked.length) return;
+
+  const moundGeo = new THREE.SphereGeometry(1, 26, 16);
+  const ringGeo = new THREE.TorusGeometry(14.6, 3, 10, 30);
+  const collarGeo = new THREE.CylinderGeometry(16.5, 16.5, 18, 20, 1, true);
+  const moundMat = new THREE.MeshStandardMaterial({ color: 0x5f9440, roughness: 1 });
+  const stoneMat = new THREE.MeshStandardMaterial({ color: 0x9a9484, roughness: 0.95 });
+  const collarMat = new THREE.MeshStandardMaterial({ color: 0x8f8878, roughness: 0.95, side: THREE.DoubleSide });
+  const boreMat = new THREE.MeshStandardMaterial({ color: 0x181818, roughness: 1, side: THREE.DoubleSide });
+
+  for (const c of picked) {
+    const g = new THREE.Group();
+    g.position.set(c.mx, 0, c.mz);
+    g.rotation.y = Math.atan2(c.bx - c.ax, c.bz - c.az); // local +Z = travel direction
+
+    // The tunnel scales to its edge: bore ≈ 62% of the edge length. The mound
+    // stops 10 short of each mouth and a stone collar (18 long) bridges from
+    // the hillside out past the bore end, so the only thing visible through
+    // the portal is the recessed dark bore — never the green hillshell.
+    const boreLen = Math.min(232, Math.max(150, c.len * 0.62));
+    const mound = new THREE.Mesh(moundGeo, moundMat);
+    mound.scale.set(58, 46, boreLen / 2 - 10);
+    g.add(mound);
+
+    const bore = new THREE.Mesh(new THREE.CylinderGeometry(13.5, 13.5, boreLen, 22, 1, true), boreMat);
+    bore.rotation.x = Math.PI / 2;
+    bore.position.y = 9; // bore spans y -4.5..22.5 — rails and train fit inside
+    bore.userData.noShadowCast = true; // no shadow band across the track
+    g.add(bore);
+
+    for (const sgn of [-1, 1]) {
+      const collar = new THREE.Mesh(collarGeo, collarMat);
+      collar.rotation.x = Math.PI / 2;
+      collar.position.set(0, 9, sgn * (boreLen / 2 - 7)); // spans 18: seated in the hill, mouth proud of it
+      collar.userData.noShadowCast = true;
+      g.add(collar);
+      const ring = new THREE.Mesh(ringGeo, stoneMat);
+      ring.position.set(0, 9, sgn * (boreLen / 2)); // rim ring at the collar mouth
+      g.add(ring);
+    }
+    scene.add(g);
+    landscapeProps.tunnels.push(g);
+  }
+}
+
+function buildLandscape(map) {
+  disposeProps(landscapeProps.trees);
+  disposeProps(landscapeProps.tunnels);
+  const geo = buildTerrainGeometry(map);
+  ground.geometry.dispose();
+  ground.geometry = geo;
+  buildTrees(map);
+  buildTunnels(map);
+}
+buildLandscape(null); // flat meadow while the first snapshot is in flight
 
 // Grid for scale (subtle build cue, dimmed now that we have real lighting)
 const grid = new THREE.GridHelper(4000, 40, 0x3a5a7c, 0x2a4258);
@@ -251,6 +530,7 @@ function qtyLabel(text, color = '#ffd9a0') {
 // Build static geometry from the map (called once per NewGame).
 function buildMap(map) {
   clearWorld();
+  buildLandscape(map); // hills, trees and tunnels follow the network shape
   // edges
   const nodePos = id => {
     const n = map.nodes.find(n => n.id === id);
@@ -262,31 +542,39 @@ function buildMap(map) {
     const len = a.distanceTo(b);
     const g = new THREE.Group();
 
+    // Frame: yaw-only rotation — local +Z runs along the track, +Y is up,
+    // +X is lateral. (The old setFromUnitVectors(Y, dir) frame ran +Y along
+    // the track, which left the Z-modeled rails standing vertical on
+    // north-south edges and buried under the bed on east-west ones.)
+    g.position.copy(a).add(b).multiplyScalar(0.5).setY(2);
+    g.rotation.y = Math.atan2(b.x - a.x, b.z - a.z);
+
     // Raised track bed (dark, factorio-style track foundation)
-    g.add(new THREE.Mesh(
+    const bed = new THREE.Mesh(
       new THREE.CylinderGeometry(4, 4, len, 8),
       new THREE.MeshStandardMaterial({ color: 0x4a4238, roughness: 1 })
-    ));
+    );
+    bed.rotation.x = Math.PI / 2; // cylinder axis Y → Z (along the track)
+    g.add(bed);
 
     // Wooden sleepers on top of the bed
     const sleeperMat = new THREE.MeshStandardMaterial({ color: 0x6b4a2a, roughness: 1 });
     const nS = Math.max(2, Math.floor(len / 15));
     for (let i = 0; i < nS; i++) {
       const s = new THREE.Mesh(new THREE.BoxGeometry(9, 1, 1.8), sleeperMat);
-      s.position.y = 4.5 + (-len / 2 + 5 + (i * (len - 10)) / (nS - 1)); // 4.5 = bed top + half sleeper
+      s.position.set(0, 4.3, -len / 2 + 5 + (i * (len - 10)) / (nS - 1)); // proud of the bed
       g.add(s);
     }
 
-    // Two steel rails on top of the sleepers
+    // Two steel rails on top of the sleepers (low-profile: rail top ≈ world 6.9,
+    // so trains at y=6 read as seated on the rails)
     const railMat = new THREE.MeshStandardMaterial({ color: 0xc2ced8, roughness: 0.3, metalness: 0.7 });
     for (const side of [-2.2, 2.2]) {
-      const r = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.2, len), railMat);
-      r.position.set(side, 5.5, 0);
+      const r = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.9, len), railMat);
+      r.position.set(side, 4.45, 0);
       g.add(r);
     }
 
-    g.position.copy(a).add(b).multiplyScalar(0.5).setY(2);
-    g.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
     g.userData.tag = { kind: 'edge', id: e.id };
     scene.add(g);
     world.edgeMeshes.set(e.id, g);

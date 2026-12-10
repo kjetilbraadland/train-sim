@@ -482,7 +482,10 @@ document.getElementById('btn-trade').onclick = () => {
 // A read-only, derived view of the trains in the snapshot the client
 // already receives each tick (mirrors the trade-board pattern). Lets the
 // player manage the whole fleet at a glance instead of hovering each
-// train: status, cargo, load/capacity, and position. No rules owned here.
+// train: status, cargo, load/capacity, position, and — since the engine
+// tracks per-train delivery revenue (`Train.earned`) — what each train has
+// earned, so the player can see which trains pay for themselves and
+// optimize the fleet. No rules owned here.
 let fleetVisible = false;
 
 function trainStatus(t) {
@@ -525,7 +528,11 @@ function renderFleet(s) {
     return '<div class="row"><span>#' + t.id +
       ' <small class="fleet-' + st + '">' + st + '</small></span>' +
       '<b>' + cargo + ' \u00b7 ' + loaded + '/' + t.capacity + '</b></div>' +
-      '<div class="row sub"><span>pos</span><span>' + trainPosition(t) + '</span></div>';
+      '<div class="row sub"><span>pos</span><span>' + trainPosition(t) + '</span></div>' +
+      // Per-train revenue (gross delivery money since purchase, engine
+      // `Train.earned`): the "does this train pay for itself" signal.
+      '<div class="row sub"><span>earned</span><b style="color:var(--gold)">+' +
+      (t.earned ?? 0) + '</b></div>';
   }).join('');
 }
 

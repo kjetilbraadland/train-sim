@@ -203,6 +203,9 @@ pub fn apply(state: &mut SimState, cmd: &Command) -> Result<(), CmdError> {
                 just_arrived: false,
                 traded_at: None,
                 in_siding: None,
+                // Per-train revenue starts at zero: the train has not
+                // delivered anything yet (M2 economic depth).
+                earned: 0,
             });
         }
         Command::BuildTrack { from, dir } => {

@@ -137,6 +137,19 @@ tunable; this is the v1 baseline.
       *Labeled assumption: stopping is free and the train keeps its cargo;
       pending owner confirmation.*
 
+- [ ] **Per-train earned (M2, 2026-12-10, labeled assumption).** The
+      optimization loop had no per-train economic feedback: score and
+      throughput are global, so with several trains (no cap, ADR 0014) the
+      player could not see *which* train or route pays for itself. Each
+      train now tracks `earned` — its gross delivery revenue since purchase
+      (units × 10, ADR 0007) — incremented exactly where deliveries pay out
+      and shown per train in the fleet panel. It is a display stat only: no
+      rule or number changes, determinism preserved; saves written before
+      the field default it to 0 (ADR 0021). *Labeled assumptions: gross
+      revenue (not net of build costs — track is shared, so cost attribution
+      would be a design call), and the fleet panel as its home. Pending
+      owner confirmation.*
+
 > When an open question blocks work, the cron notes it here and in the daily
 > report, and proceeds with the minimal reasonable assumption *explicitly
 > labeled* — it never silently invents a design.

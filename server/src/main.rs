@@ -128,10 +128,14 @@ fn migrate_save(v: &mut serde_json::Value) -> Option<SimState> {
         }
     }
     // Train.in_siding: a pre-sidings save has no parked trains.
+    // Train.earned: the per-train revenue stat (M2 economic depth) did not
+    // exist yet — a train that never showed earnings had earned nothing,
+    // so 0 is the exact default (ADR 0021: one line per new field).
     if let Some(trains) = obj.get_mut("trains").and_then(|t| t.as_array_mut()) {
         for t in trains.iter_mut() {
             if let Some(o) = t.as_object_mut() {
                 o.entry("in_siding").or_insert(serde_json::Value::Null);
+                o.entry("earned").or_insert(serde_json::Value::from(0u32));
             }
         }
     }
@@ -381,6 +385,44 @@ mod tests {
         let (state, outcome) = load_state_from_text("not a save at all");
         assert_eq!(outcome, LoadOutcome::Fresh);
         assert_eq!(state.tick, 0);
+    }
+
+    /// A current-schema save whose trains predate `earned` (the per-train
+    /// revenue stat, M2 economic depth): the train objects lack the field,
+    /// so it must be migrated with `earned` defaulted to 0 — not discarded
+    /// (ADR 0021).
+    const PRE_EARNED_SAVE: &str = r#"{
+      "map": {
+        "id": "default",
+        "nodes": [{"id": 0, "pos": [150.0, 1150.0], "city": 0},
+                  {"id": 1, "pos": [450.0, 1150.0], "city": null}],
+        "edges": [{"id": 0, "a": 0, "b": 1, "length": 300.0,
+                   "has_signal": false, "is_siding": false}],
+        "cities": [{"id": 0, "name": "A", "station": 0,
+                    "supply": [["Coal", 4]], "demand": [["Food", 2]],
+                    "supply_base": [["Coal", 4]], "demand_base": [["Food", 2]]}],
+        "sidings": []
+      },
+      "trains": [{"id": 1, "node": 0, "edge": null, "progress": 0.0,
+                  "speed": 15.0, "route": [], "route_idx": 0, "cargo": [],
+                  "capacity": 8, "held_by_signal": false, "just_arrived": false,
+                  "traded_at": null, "in_siding": null}],
+      "signals": [], "tick": 4200, "paused": false,
+      "speed": 1.0, "score": 12, "money": 620, "rng_state": 61412,
+      "score_window": [], "sidings": []
+    }"#;
+
+    #[test]
+    fn pre_earned_save_migrates_with_zero_earned() {
+        let (state, outcome) = load_state_from_text(PRE_EARNED_SAVE);
+        assert_eq!(
+            outcome,
+            LoadOutcome::Migrated,
+            "a save without Train.earned must be migrated, not discarded"
+        );
+        assert_eq!(state.trains.len(), 1);
+        assert_eq!(state.trains[0].earned, 0, "earned defaults to 0 on migration");
+        assert_eq!(state.money, 620, "the rest of the save must survive");
     }
 
     #[test]

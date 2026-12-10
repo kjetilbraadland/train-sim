@@ -140,6 +140,49 @@ pub fn node_near(map: &Map, pos: [f64; 2], eps: f64) -> Option<u32> {
         .map(|n| n.id)
 }
 
+/// Max perpendicular offset (m) from a build ray for a node to count as
+/// "on the line" for the ray-connect builder.
+pub const RAY_CORRIDOR: f64 = 40.0;
+
+/// First node along a ray: among nodes whose perpendicular offset from the
+/// ray starting at `origin` in direction `dir` is within `corridor`, the
+/// one with the smallest forward distance. Returns `(node_id, distance)`.
+/// Nodes at or behind the origin are ignored.
+///
+/// The build commands (ADR 0015) use this so track connects to the nearest
+/// node on its line however far away: a fixed one-grid-step target plus a
+/// tiny snap eps left stubs short of nodes spaced beyond GRID_STEP — e.g.
+/// the default map's 350 m cross-connections vs the 300 m grid.
+pub fn first_node_along_ray(
+    map: &Map,
+    origin: [f64; 2],
+    dir: [f64; 2],
+    corridor: f64,
+) -> Option<(u32, f64)> {
+    let len = (dir[0] * dir[0] + dir[1] * dir[1]).sqrt();
+    if len == 0.0 {
+        return None;
+    }
+    let (ux, uy) = (dir[0] / len, dir[1] / len);
+    let mut best: Option<(u32, f64)> = None;
+    for n in &map.nodes {
+        let rx = n.pos[0] - origin[0];
+        let ry = n.pos[1] - origin[1];
+        let t = rx * ux + ry * uy;
+        if t <= 1.0 {
+            continue;
+        }
+        let perp = (rx * rx + ry * ry - t * t).max(0.0).sqrt();
+        if perp > corridor {
+            continue;
+        }
+        if best.map(|(_, d)| t < d).unwrap_or(true) {
+            best = Some((n.id, t));
+        }
+    }
+    best
+}
+
 /// Build the default small puzzle map: 6 cities, ~14 nodes, a few signals.
 /// Deterministic, hand-authored (no RNG), so tests can hard-code expectations.
 pub fn default_map() -> Map {

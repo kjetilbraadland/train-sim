@@ -4,41 +4,154 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { Sky } from 'three/addons/objects/Sky.js';
+
+// TEMP: capture the first runtime error during setup (visuals phase 1 debug)
+window.addEventListener('error', e => {
+  window.__setupErr = String(e.message) + ' @app.js:' + e.lineno + ':' + e.colno;
+}, { once: false });
 
 // ---------- setup ----------
-const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x0b0f14);
-scene.fog = new THREE.Fog(0x0b0f14, 2500, 6000);
+// VISUAL TUNING KNOBS — these four lines control the whole look.
+//   golden hour: elevation 12-22, warm sun.  midday: elevation 55-75, sun 0xfff2e0.
+//   night:       elevation -6 (below horizon), exposure 1.2, bloom strength up.
+const SUN_ELEVATION = 46;     // degrees above the horizon (low = long dramatic shadows)
+const SUN_AZIMUTH   = 145;    // compass direction of the sun
+const EXPOSURE      = 0.66;   // tone-mapping exposure (lower = moodier)
+const BLOOM         = { strength: 0.38, radius: 0.55, threshold: 0.80 };
 
-const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 1, 10000);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xc9d6e8); // fallback; the Sky mesh covers this
+
+const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 1, 60000);
 camera.position.set(900, 1400, 1800);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(innerWidth, innerHeight);
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = EXPOSURE;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 document.body.appendChild(renderer.domElement);
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.target.set(900, 0, 800);
 controls.enableDamping = true;
 
-scene.add(new THREE.HemisphereLight(0x9db8e8, 0x1a2333, 1.1));
-const dir = new THREE.DirectionalLight(0xffffff, 0.7);
-dir.position.set(600, 1200, 400);
-scene.add(dir);
+// ---------- sky + sun ----------
+const sky = new Sky();
+sky.scale.setScalar(30000);
+scene.add(sky);
+const skyU = sky.material.uniforms;
+skyU.turbidity.value = 3.5;
+skyU.rayleigh.value = 1.2;
+skyU.mieCoefficient.value = 0.005;
+skyU.mieDirectionalG.value = 0.8;
+const sunDir = new THREE.Vector3();
+{
+  const phi = THREE.MathUtils.degToRad(90 - SUN_ELEVATION);
+  const theta = THREE.MathUtils.degToRad(SUN_AZIMUTH);
+  sunDir.setFromSphericalCoords(1, phi, theta);
+  skyU.sunPosition.value.copy(sunDir);
+}
 
-// Ground
+// PBR environment map from the sky (reflections + ambient light on metals)
+const pmrem = new THREE.PMREMGenerator(renderer);
+pmrem.compileEquirectangularShader();
+{
+  const envScene = new THREE.Scene();
+  envScene.add(sky);                          // temporarily reparent the sky
+  scene.environment = pmrem.fromScene(envScene).texture;
+  scene.add(sky);                             // move it back into the world
+}
+// Dim the image-based ambient so the sun keeps contrast (avoids a washed-out look)
+scene.environmentIntensity = 0.32;
+
+// Haze that matches the horizon
+scene.fog = new THREE.Fog(0xc9d6e8, 5000, 16000);
+
+// ---------- lighting ----------
+// Warm sun, matched to the sky position, casting soft shadows
+const dir = new THREE.DirectionalLight(0xffd9a0, 3.6);
+dir.position.copy(sunDir).multiplyScalar(4000);
+dir.castShadow = true;
+dir.shadow.mapSize.set(4096, 4096);
+dir.shadow.camera.near = 500;
+dir.shadow.camera.far = 12000;
+// Tight, camera-following frustum => crisp shadows around the point of interest
+const SHADOW_EXTENT = 1100;
+dir.shadow.camera.left = -SHADOW_EXTENT;
+dir.shadow.camera.right = SHADOW_EXTENT;
+dir.shadow.camera.top = SHADOW_EXTENT;
+dir.shadow.camera.bottom = -SHADOW_EXTENT;
+dir.shadow.bias = -0.0004;
+dir.shadow.normalBias = 0.03;
+scene.add(dir);
+scene.add(dir.target);
+
+// Keep the shadow frustum centred on whatever the player is looking at
+function updateShadowCamera() {
+  dir.target.position.copy(controls.target);
+  dir.position.copy(controls.target).addScaledVector(sunDir, 4000);
+  dir.target.updateMatrixWorld();
+}
+updateShadowCamera();
+
+// Cool sky fill + warm ground bounce (kept low so the sun stays dominant)
+const hemi = new THREE.HemisphereLight(0xbdd4f0, 0x4a4234, 0.15);
+scene.add(hemi);
+
+// ---------- ground ----------
+function makeGroundTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 512;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#4a5548';
+  ctx.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 12000; i++) {
+    const x = Math.random() * 512, y = Math.random() * 512;
+    const g = 55 + Math.random() * 60;
+    ctx.fillStyle = `rgba(${(g * 0.9) | 0},${g | 0},${(g * 0.7) | 0},${0.12 + Math.random() * 0.22})`;
+    ctx.fillRect(x, y, 1 + Math.random() * 3, 1 + Math.random() * 3);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(48, 32);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return t;
+}
 const ground = new THREE.Mesh(
-  new THREE.PlaneGeometry(6000, 4000),
-  new THREE.MeshStandardMaterial({ color: 0x14202e, roughness: 1 })
+  new THREE.PlaneGeometry(12000, 9000),
+  new THREE.MeshStandardMaterial({ map: makeGroundTexture(), color: 0x77836b, roughness: 1, metalness: 0 })
 );
 ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+ground.userData.noShadowCast = true;
 scene.add(ground);
 
-// Grid for scale
-const grid = new THREE.GridHelper(4000, 40, 0x24405c, 0x1b2c3f);
+// Grid for scale (subtle build cue, dimmed now that we have real lighting)
+const grid = new THREE.GridHelper(4000, 40, 0x3a5a7c, 0x2a4258);
 grid.position.set(900, 0.1, 800);
+grid.material.transparent = true;
+grid.material.opacity = 0.3;
+grid.userData.noShadowCast = true;
 scene.add(grid);
+
+// ---------- post-processing ----------
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(
+  new THREE.Vector2(innerWidth, innerHeight),
+  BLOOM.strength, BLOOM.radius, BLOOM.threshold
+);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
 
 // ---------- world objects ----------
 const world = { map: null, mapSig: null, edgeMeshes: new Map(), nodeMeshes: new Map(), cityMeshes: new Map(), signalMeshes: new Map(), trainMeshes: new Map(), sidingMeshes: new Map() };
@@ -165,7 +278,7 @@ function buildMap(map) {
     }
 
     // Two steel rails on top of the sleepers
-    const railMat = new THREE.MeshStandardMaterial({ color: 0x9aa4ad, roughness: 0.4, metalness: 0.6 });
+    const railMat = new THREE.MeshStandardMaterial({ color: 0xc2ced8, roughness: 0.3, metalness: 0.7 });
     for (const side of [-2.2, 2.2]) {
       const r = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.2, len), railMat);
       r.position.set(side, 5.5, 0);
@@ -789,7 +902,24 @@ addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
+  composer.setSize(innerWidth, innerHeight);
 });
+
+// Enable shadows on world meshes. Done on a throttled sweep so dynamically
+// added trains/signals/sidings pick it up too; ground + grid + ghosts opt out.
+let shadowSweep = 0;
+function applyShadows() {
+  scene.traverse(o => {
+    if (!o.isMesh) return;
+    const m = o.material;
+    // Ground/grid (noShadowCast) and unlit UI meshes (ghost previews, node
+    // highlight — MeshBasicMaterial) should not cast shadows.
+    if (o.userData.noShadowCast || (m && m.isMeshBasicMaterial)) { o.castShadow = false; return; }
+    o.castShadow = true;
+    o.receiveShadow = true;
+  });
+}
+
 let lastFrame = performance.now();
 renderer.setAnimationLoop(() => {
   const now = performance.now();
@@ -798,7 +928,9 @@ renderer.setAnimationLoop(() => {
   controls.update();
   updateFloatTexts(dt);
   updateTween(dt);
-  renderer.render(scene, camera);
+  if ((shadowSweep++ % 20) === 0) applyShadows();
+  updateShadowCamera();
+  composer.render();
 });
 
 // ---------- build & route UI ----------
@@ -1327,5 +1459,17 @@ window.__ts = {
   deliveries: () => deliveryCount,
   paused: () => paused,
   buildLoopRoute,
+  // --- visuals debug (phase 1) ---
+  _scene: scene, _sky: sky, _renderer: renderer, _camera: camera,
+  _dir: dir, _hemi: hemi, _ground: ground, _composer: composer, _bloom: bloom,
+  _controls: controls,
+  _env: () => scene.environment ? 'set' : 'null',
+  _skyInScene: () => scene.children.includes(sky),
+  _directRender: () => renderer.render(scene, camera),
+  _shadowMap: () => (dir.shadow.map ? dir.shadow.map.width + 'px' : 'NULL'),
+  _lookAt: (x, y, z) => { controls.target.set(x, y, z); camera.position.set(x + 200, 150, z + 260); controls.update(); },
+  _applyShadows: () => applyShadows(),
+  _renderComposer: (n = 1) => { applyShadows(); updateShadowCamera(); for (let i = 0; i < n; i++) composer.render(); },
+  _renderDirect: (n = 1) => { applyShadows(); updateShadowCamera(); for (let i = 0; i < n; i++) renderer.render(scene, camera); },
 };
 

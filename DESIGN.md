@@ -150,6 +150,22 @@ tunable; this is the v1 baseline.
       would be a design call), and the fleet panel as its home. Pending
       owner confirmation.*
 
+- [ ] **City route planner (M2, 2026-12-11, labeled assumption).** The core
+      loop step "re-route to raise throughput" meant clicking nodes one by
+      one in Plan route mode, or the whole-network Loop route button — there
+      was no targeted way to say "shuttle this train between these two
+      cities". The per-train context now has a **Route to city** control:
+      pick a city, and the client plans the shortest hop path (BFS) from the
+      train's node to that city's station over the current track and sends
+      it as one `SetRoute`. A client-side planning aid only: the engine
+      stays the authority on route validity (SetRoute validation unchanged),
+      no rule or number changes, determinism preserved. *Labeled assumptions:
+      fewest-hops path with a deterministic tie-break (edge order); an
+      out-and-back shuttle repeated 8 laps (same lap pattern as Loop route,
+      so the train does not park after one round trip — one-way vs
+      round-trip and the lap count are the owner's call); the per-train
+      context panel as its home. Pending owner confirmation.*
+
 > When an open question blocks work, the cron notes it here and in the daily
 > report, and proceeds with the minimal reasonable assumption *explicitly
 > labeled* — it never silently invents a design.

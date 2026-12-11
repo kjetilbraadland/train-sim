@@ -130,6 +130,13 @@ code or reports.
   closed walk, so every hop is a real edge) and sends it as one `SetRoute`.
   Keeps the first train running (and auto-trading) instead of parking when
   its route is exhausted.
+- **City route planner** — the client's "Route to city" control in the
+  per-train context (M2). Finds the shortest hop path (BFS, fewest hops)
+  from the selected train's node to the chosen city's station over the
+  current track, and sends it as a multi-lap out-and-back `SetRoute` (same
+  lap pattern as Loop route, so the train does not park after one round
+  trip). A planning aid only — the engine stays the authority on route
+  validity. Labeled assumption (2026-12-11), pending owner confirmation.
 - **Puzzle level** — a constrained instance of the sandbox: fixed map, a
   target (deliver 100 units), a timer, win/lose.
 - **M1 — Build system** — place track/signals/sidings/trains; costs; money;

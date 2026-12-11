@@ -1164,6 +1164,56 @@ function buildLoopRoute(startNode, map, laps = 8) {
   return route;
 }
 
+// City route planner (M2): the targeted counterpart of buildLoopRoute.
+// "Re-route to raise throughput" (DESIGN §2) means sending a train between
+// two specific cities; clicking nodes one by one in Plan route mode is the
+// slow way. This finds the shortest hop path (BFS, fewest hops, deterministic
+// tie-break by edge order) from the train's node to a city's station over the
+// current track, and returns it as a multi-lap out-and-back walk — the same
+// lap pattern as buildLoopRoute, because the engine parks a train forever
+// when its route is exhausted. A planning aid only: it sends the same
+// SetRoute command, and the engine stays the authority on route validity.
+function buildCityRoute(startNode, targetNode, map, laps = 8) {
+  if (!map) return null;
+  if (startNode === targetNode) return null; // degenerate: train already there
+  const adj = new Map();
+  for (const n of map.nodes) adj.set(n.id, []);
+  for (const e of map.edges) { // iterated in edge-id order => deterministic
+    const a = adj.get(e.a), b = adj.get(e.b);
+    if (a) a.push(e.b);
+    if (b) b.push(e.a);
+  }
+  // BFS: fewest hops; a node's parent is fixed at first discovery.
+  const parent = new Map([[startNode, null]]);
+  const queue = [startNode];
+  let found = false;
+  for (let qi = 0; qi < queue.length && !found; qi++) {
+    const node = queue[qi];
+    for (const nb of (adj.get(node) || [])) {
+      if (parent.has(nb)) continue;
+      parent.set(nb, node);
+      if (nb === targetNode) { found = true; break; }
+      queue.push(nb);
+    }
+  }
+  if (!found) return null; // no track from here to the city
+  // Reconstruct the path start -> target.
+  const path = [];
+  for (let n = targetNode; n != null; n = parent.get(n)) path.unshift(n);
+  // Closed out-and-back walk: out to the city, back to the start. Every
+  // consecutive pair is a real edge (forward path edges, then the same
+  // edges in reverse), which is exactly what SetRoute validation requires.
+  const walk = path.concat(path.slice(0, -1).reverse());
+  // Repeat the closed walk N laps; each lap after the first drops its
+  // leading node (== the previous lap's trailing node) so we never emit two
+  // identical consecutive nodes.
+  const route = [];
+  for (let l = 0; l < laps; l++) {
+    route.push(...(l === 0 ? walk : walk.slice(1)));
+  }
+  return route;
+}
+
 document.getElementById('btn-stop').onclick = () => {
   // Stop the first train: clear its route and park it (free, ADR 0019).
   const t = lastState?.trains[0];
@@ -1260,18 +1310,29 @@ function setMode(mode) {
   updateModeStatus();
 }
 
-// Show the per-train controls for a train (select mode only): loop route,
-// stop, and siding enter/exit. This is how the player manages each train
-// in the fleet individually (the "Loop route" / "Stop train" menu buttons
-// only target the first train).
+// Fill the "Route to city" target picker from the current map's cities.
+// Rebuilt every time the train context opens, so a New game (which swaps
+// the map) can never leave a stale option behind.
+function populateCitySelect() {
+  const sel = document.getElementById('sel-route-city');
+  if (!sel) return;
+  const cities = lastState?.map?.cities || [];
+  sel.innerHTML = cities.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+}
+
+// Show the per-train controls for a train (select mode only): city route,
+// loop route, stop, and siding enter/exit. This is how the player manages
+// each train in the fleet individually (the "Loop route" / "Stop train"
+// menu buttons only target the first train).
 function showTrainContext(trainId) {
   ui.sidingTrain = trainId;
   document.getElementById('context').classList.add('train');
+  populateCitySelect();
   const t = lastState?.trains?.find(x => x.id === trainId);
   const inSiding = t?.in_siding != null;
   setHint(inSiding
     ? `Train ${trainId} is parked in a siding — "Return to main line" to send it back`
-    : `Train ${trainId} — Loop route · Stop · "Divert to siding" (if a siding is at its node)`);
+    : `Train ${trainId} — Route to city · Loop route · Stop · "Divert to siding" (if a siding is at its node)`);
 }
 
 function updateModeStatus() {
@@ -1719,6 +1780,28 @@ document.getElementById('btn-train-loop').onclick = () => {
   sfx.build();
   toast(`Loop route set for train ${t.id} · ${route.length} nodes`, 'good');
 };
+// City route planner: send the selected train on a multi-lap out-and-back
+// shuttle to the chosen city (shortest hop path over the current track).
+document.getElementById('btn-train-city').onclick = () => {
+  const t = lastState?.trains?.find(x => x.id === ui.sidingTrain);
+  if (!t) return;
+  if (t.in_siding != null) {
+    return toast(`Train ${t.id} is parked in a siding — return it to the main line first`, 'bad');
+  }
+  const sel = document.getElementById('sel-route-city');
+  const city = lastState?.map?.cities?.find(c => String(c.id) === sel.value);
+  if (!city) return toast('Pick a city first', 'bad');
+  if (t.node === city.station) {
+    return toast(`Train ${t.id} is already at ${city.name} — pick another city, or use Loop route`, 'bad');
+  }
+  const route = buildCityRoute(t.node, city.station, world.map, 8);
+  if (!route || route.length < 2) {
+    return toast(`No track from here to ${city.name} — build track first`, 'bad');
+  }
+  cmd({ type: 'SetRoute', train_id: t.id, route });
+  sfx.build();
+  toast(`City route set for train ${t.id} → ${city.name} · 8 round trips · ${route.length} nodes`, 'good');
+};
 document.getElementById('btn-train-stop').onclick = () => {
   const t = lastState?.trains?.find(x => x.id === ui.sidingTrain);
   if (!t) return;
@@ -1776,6 +1859,7 @@ window.__ts = {
   deliveries: () => deliveryCount,
   paused: () => paused,
   buildLoopRoute,
+  buildCityRoute,
   // --- visuals debug (phase 1) ---
   _scene: scene, _sky: sky, _renderer: renderer, _camera: camera,
   _dir: dir, _hemi: hemi, _ground: ground, _composer: composer, _bloom: bloom,

@@ -66,6 +66,8 @@
     #context.route .route-actions { display: flex; }
     #context .train-actions { display: none; gap: 8px; margin-top: 6px; justify-content: flex-end; pointer-events: auto; flex-wrap: wrap; }
     #context.train .train-actions { display: flex; }
+    #context .train-actions select { padding: 6px 8px; border: 1px solid var(--border); border-radius: 7px;
+      background: var(--accent); color: #fff; font-size: 13px; cursor: pointer; max-width: 150px; }
 
     /* toasts */
     #toasts { top: 86px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column;
@@ -171,6 +173,8 @@
     </div>
     <div class="train-actions">
       <button class="btn" id="btn-train-loop">Loop route</button>
+      <select id="sel-route-city" title="Target city for the city route planner"></select>
+      <button class="btn ghost" id="btn-train-city">Route to city</button>
       <button class="btn ghost" id="btn-train-stop">Stop</button>
       <button class="btn" id="btn-siding-enter">Divert to siding</button>
       <button class="btn ghost" id="btn-siding-exit">Return to main line</button>
@@ -190,7 +194,7 @@
         <li><span class="k">4</span><b>Plan route</b> — train → nodes → confirm</li>
         <li><span class="k">📦</span><b>Trade board</b> — the economy: what to route</li>
         <li><span class="k">🚂</span><b>Fleet</b> — every train at a glance (status, cargo, position)</li>
-        <li><span class="k">🖱</span><b>Click a train</b> — per-train controls: Loop route · Stop · divert to siding</li>
+        <li><span class="k">🖱</span><b>Click a train</b> — per-train controls: Route to city · Loop route · Stop · divert to siding</li>
         <li><span class="k">L</span><b>Loop route</b> — auto-runs the first train around all connected track</li>
         <li><span class="k">X</span><b>Demolish</b> — click track / signal / stopped train → full refund</li>
         <li><span class="k">␣</span>Pause &nbsp;·&nbsp; <span class="k">R</span>Restart &nbsp;·&nbsp; <span class="k">Esc</span>Select</li>

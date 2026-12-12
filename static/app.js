@@ -655,11 +655,35 @@ let lastState = null;
 // state — no rules owned here.
 let lastEconomySig = null;
 function economySig(s) {
-  return s.map.cities
+  return (s.map.cities || [])
     .map(c => c.name + ':' +
       c.supply.map(p => p[1]).join('/') + '|' +
       c.demand.map(p => p[1]).join('/'))
     .join(';');
+}
+
+// Broken-route onset detection: the engine parks a train silently when its
+// route has no track ahead (e.g. the player deleted the track under a
+// running route), so the client watches for the transition and toasts once
+// per onset — diffed against the previous snapshot, not per tick. The first
+// snapshot after a page load only records the state (a route that was
+// already broken before the page opened must not toast).
+let lastBroken = null; // Map<train id, target node> | null
+function checkBrokenRoutes(s) {
+  const now = new Map();
+  for (const t of s.trains) {
+    const hop = brokenRouteHop(t, s.map);
+    if (hop != null) now.set(t.id, hop);
+  }
+  if (lastBroken !== null) {
+    for (const [id, hop] of now) {
+      if (!lastBroken.has(id)) {
+        sfx.error();
+        toast(`Train ${id} route broken — no track to node ${hop}. Rebuild the track (it resumes on its own) or re-route it.`, 'bad');
+      }
+    }
+  }
+  lastBroken = now;
 }
 function updateState(s) {
   const prev = lastState;
@@ -814,6 +838,9 @@ function updateState(s) {
   }
   lastEconomySig = esig;
 
+  // Broken-route onset toast (once per onset, see checkBrokenRoutes).
+  checkBrokenRoutes(s);
+
   // HUD
   const st = s;
   document.getElementById('tick').textContent = st.tick;
@@ -889,10 +916,14 @@ document.getElementById('btn-trade').onclick = () => {
 // optimize the fleet. No rules owned here.
 let fleetVisible = false;
 
-function trainStatus(t) {
-  // A parked train (in a siding) has BOTH edge and in_siding set
-  // (EnterSiding puts it on the siding's dead-end edge), so check
-  // in_siding first, or it would be mislabelled as 'moving'.
+function trainStatus(t, map) {
+  // A broken route (no track to the next node — e.g. the player deleted the
+  // track under a running route) takes precedence: the train is stranded,
+  // not merely "routed". A parked train (in a siding) has BOTH edge and
+  // in_siding set (EnterSiding puts it on the siding's dead-end edge), and
+  // brokenRouteHop returns null for siding trains, so check in_siding
+  // before 'moving' or it would be mislabelled.
+  if (brokenRouteHop(t, map)) return 'broken';
   if (t.in_siding != null) return 'parked';
   if (t.edge != null) return 'moving';
   if (t.route && t.route.length > 0) return 'routed';
@@ -916,19 +947,26 @@ function renderFleet(s) {
     rowsEl.innerHTML = '<div class="row"><span>No trains yet \u2014 <b>Buy train</b> (3)</span></div>';
     return;
   }
-  const counts = { moving: 0, parked: 0, routed: 0, idle: 0 };
-  for (const t of trains) counts[trainStatus(t)]++;
+  const counts = { broken: 0, moving: 0, parked: 0, routed: 0, idle: 0 };
+  for (const t of trains) counts[trainStatus(t, s.map)]++;
   summaryEl.innerHTML =
     trains.length + ' trains \u00b7 ' + counts.moving + ' moving \u00b7 ' +
     counts.parked + ' parked \u00b7 ' + counts.routed + ' routed \u00b7 ' +
+    (counts.broken ? counts.broken + ' broken \u00b7 ' : '') +
     counts.idle + ' idle';
   rowsEl.innerHTML = trains.map(t => {
     const loaded = t.cargo.reduce((a, [, q]) => a + q, 0);
     const cargo = t.cargo.map(([g, q]) => g + '\u00d7' + q).join(' ') || '\u2014';
-    const st = trainStatus(t);
+    const st = trainStatus(t, s.map);
+    const hop = brokenRouteHop(t, s.map);
     return '<div class="row"><span>#' + t.id +
       ' <small class="fleet-' + st + '">' + st + '</small></span>' +
       '<b>' + cargo + ' \u00b7 ' + loaded + '/' + t.capacity + '</b></div>' +
+      // Broken route: say *why* the train is stranded and what fixes it.
+      (hop != null
+        ? '<div class="row sub"><span class="fleet-broken">\u26a0 no track to node ' + hop +
+          ' \u2014 rebuild the track (it resumes on its own) or re-route</span></div>'
+        : '') +
       '<div class="row sub"><span>pos</span><span>' + trainPosition(t) + '</span></div>' +
       // Per-train revenue (gross delivery money since purchase, engine
       // `Train.earned`): the "does this train pay for itself" signal.
@@ -1214,6 +1252,30 @@ function buildCityRoute(startNode, targetNode, map, laps = 8) {
   return route;
 }
 
+// Broken-route detection (M2): the client mirror of the engine's
+// `SimState::broken_route_target` (engine/src/scoring.rs, unit-tested). A
+// train's route is *broken* when it wants to advance (the route has a next
+// node) but there is no track edge from its current node to that node —
+// e.g. the player deleted the track under a running route (DeleteTrack only
+// rejects while a train occupies the edge or an endpoint, so a route further
+// along can be cut). The engine parks such a train at the cut silently;
+// rebuilding the track lets it resume on its own. This is a derived view
+// only — it changes no rule and owns no logic the engine does not already
+// enforce (same pattern as the trade board). Returns the unreachable target
+// node, or null when the route is intact / complete / the train is moving,
+// stopped, or parked in a siding.
+function brokenRouteHop(t, map) {
+  if (!t || !map) return null;
+  if (t.in_siding != null) return null; // parked in a siding
+  if (t.edge != null) return null;      // moving along an edge
+  if (!t.route || t.route.length === 0) return null; // stopped / no route
+  const target = t.route[t.route_idx];
+  if (target === undefined) return null; // end of route (parked by design)
+  const linked = map.edges.some(e =>
+    (e.a === t.node && e.b === target) || (e.b === t.node && e.a === target));
+  return linked ? null : target;
+}
+
 document.getElementById('btn-stop').onclick = () => {
   // Stop the first train: clear its route and park it (free, ADR 0019).
   const t = lastState?.trains[0];
@@ -1330,9 +1392,12 @@ function showTrainContext(trainId) {
   populateCitySelect();
   const t = lastState?.trains?.find(x => x.id === trainId);
   const inSiding = t?.in_siding != null;
-  setHint(inSiding
-    ? `Train ${trainId} is parked in a siding — "Return to main line" to send it back`
-    : `Train ${trainId} — Route to city · Loop route · Stop · "Divert to siding" (if a siding is at its node)`);
+  const hop = brokenRouteHop(t, lastState?.map);
+  setHint(hop != null
+    ? `\u26a0 Train ${trainId} route is broken \u2014 no track to node ${hop}. Rebuild the track (it resumes on its own), re-route it, or Stop it`
+    : inSiding
+    ? `Train ${trainId} is parked in a siding \u2014 "Return to main line" to send it back`
+    : `Train ${trainId} \u2014 Route to city \u00b7 Loop route \u00b7 Stop \u00b7 "Divert to siding" (if a siding is at its node)`);
 }
 
 function updateModeStatus() {
@@ -1420,10 +1485,16 @@ renderer.domElement.addEventListener('pointermove', ev => {
     if (t) {
       const loaded = t.cargo.reduce((a, [, q]) => a + q, 0);
       const cargo = t.cargo.map(([g, q]) => `${g}×${q}`).join(' ') || '—';
-      showDetail(`Train ${t.id}`, [
+      const rows = [
         ['Position', t.edge != null ? `edge ${t.edge}` : `node ${t.node}`],
         ['Cargo', `${cargo}  (${loaded}/${t.capacity})`],
-      ]);
+      ];
+      // Broken route: name the unreachable node and the two ways out.
+      const hop = brokenRouteHop(t, lastState?.map);
+      if (hop != null) {
+        rows.push(['Route broken', `no track to node ${hop} — rebuild the track or re-route`]);
+      }
+      showDetail(`Train ${t.id}`, rows);
     }
   } else {
     nodeHighlight.visible = false;
@@ -1860,6 +1931,8 @@ window.__ts = {
   paused: () => paused,
   buildLoopRoute,
   buildCityRoute,
+  brokenRouteHop,
+  brokenSet: () => [...(lastBroken || new Map()).entries()],
   // --- visuals debug (phase 1) ---
   _scene: scene, _sky: sky, _renderer: renderer, _camera: camera,
   _dir: dir, _hemi: hemi, _ground: ground, _composer: composer, _bloom: bloom,

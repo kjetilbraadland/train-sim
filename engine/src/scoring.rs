@@ -212,6 +212,191 @@ impl SimState {
     }
 }
 
+// ---------- Broken route: the silently stranded train (M2) ----------
+//
+// `DeleteTrack` only rejects while a train occupies the edge or an endpoint
+// (command.rs), so demolishing track *further along* a running route is
+// allowed — and the engine then parks the train at the cut with no feedback
+// (`Sim::move_trains`, no-edge branch). The fleet panel showed the same
+// "routed" status for a train waiting at a signal, one finished, and one
+// stranded forever. `broken_route_target` is a pure, derived read (same
+// pattern as `trade_board`: no new state, no rule change, deterministic)
+// that makes the stranded state observable, so the client can surface it.
+
+impl SimState {
+    /// The node a train is trying to reach but has **no track** to — or
+    /// `None` when its route is intact.
+    ///
+    /// A route is *broken* when all of these hold:
+    /// - the train is stopped at a node (`edge` is `None`) and not parked in
+    ///   a siding;
+    /// - the route has a next node (`route_idx` is in bounds — a train at
+    ///   the end of its route is parked by design, not broken);
+    /// - no edge adjacent to the current node reaches that node — the same
+    ///   lookup `Sim::move_trains` performs (siding edges included, exactly
+    ///   as movement resolves them).
+    ///
+    /// Pure read: mutates nothing, so determinism is unaffected. Rebuilding
+    /// the missing track makes the train resume on its own (the route was
+    /// never cleared), and this returns `None` again.
+    pub fn broken_route_target(&self, t: &crate::state::Train) -> Option<u32> {
+        if t.in_siding.is_some() || t.edge.is_some() {
+            return None;
+        }
+        let target = *t.route.get(t.route_idx)?; // out of bounds / no route
+        let has_track = self
+            .map
+            .edges_at(t.node)
+            .into_iter()
+            .any(|e| (e.a == t.node && e.b == target) || (e.b == t.node && e.a == target));
+        if has_track {
+            None
+        } else {
+            Some(target)
+        }
+    }
+}
+
+#[cfg(test)]
+mod broken_route_tests {
+    use super::*;
+    use crate::command;
+    use crate::state::Train;
+
+    fn train(node: u32, route: Vec<u32>, route_idx: usize) -> Train {
+        Train {
+            id: 1,
+            node,
+            edge: None,
+            progress: 0.0,
+            speed: 15.0,
+            route,
+            route_idx,
+            cargo: vec![],
+            capacity: 8,
+            held_by_signal: false,
+            just_arrived: false,
+            traded_at: None,
+            in_siding: None,
+            earned: 0,
+        }
+    }
+
+    #[test]
+    fn intact_and_waiting_trains_are_not_broken() {
+        let s = SimState::new_game();
+        // At node 0, next hop 0->1: edge exists.
+        assert_eq!(s.broken_route_target(&train(0, vec![0, 1, 2, 3], 1)), None);
+        // Waiting at a signal: the track to the next node exists (the hold
+        // is a signal, not a gap).
+        assert_eq!(s.broken_route_target(&train(1, vec![0, 1, 2, 3], 2)), None);
+    }
+
+    #[test]
+    fn end_of_route_and_stopped_trains_are_not_broken() {
+        let s = SimState::new_game();
+        // Route exhausted (route_idx past the end): parked at the last node
+        // by design — not broken.
+        assert_eq!(s.broken_route_target(&train(3, vec![0, 1, 2, 3], 4)), None);
+        // Stopped with no route (e.g. after StopTrain).
+        assert_eq!(s.broken_route_target(&train(0, vec![], 0)), None);
+    }
+
+    #[test]
+    fn moving_and_siding_trains_are_not_broken() {
+        let s = SimState::new_game();
+        // Moving along an edge.
+        let mut t = train(0, vec![0, 1, 2], 1);
+        t.edge = Some(0);
+        assert_eq!(s.broken_route_target(&t), None);
+        // Parked in a siding (the value is the main-line junction node).
+        let mut t = train(1, vec![0, 1, 2], 2);
+        t.in_siding = Some(1);
+        assert_eq!(s.broken_route_target(&t), None);
+    }
+
+    #[test]
+    fn deleted_track_ahead_breaks_the_route_and_rebuilding_fixes_it() {
+        let mut s = SimState::new_game();
+        command::apply(&mut s, &crate::Command::BuyTrain { node: 0 }).unwrap();
+        let tid = s.trains[0].id;
+        command::apply(&mut s, &crate::Command::SetRoute { train_id: tid, route: vec![0, 1, 2, 3] })
+            .unwrap();
+        // Intact: at node 0, edge 0-1 exists.
+        assert_eq!(s.broken_route_target(&s.trains[0]), None);
+        // 200 ticks: 15 m/s * 0.1 s = 1.5 m/tick; the 300 m edge takes 200
+        // ticks, so the train arrives at node 1 (route_idx -> 2).
+        for _ in 0..200 {
+            crate::Sim::tick(&mut s);
+        }
+        assert_eq!(s.trains[0].node, 1);
+        // Delete edge 2 (nodes 2-3) *further along* the route: allowed —
+        // the train is neither on the edge nor at an endpoint (the
+        // DeleteTrack occupancy rule only guards those).
+        command::apply(&mut s, &crate::Command::DeleteTrack { edge: 2 }).unwrap();
+        // Advance to node 2 (edge 1-2 intact; its signal is green — nothing
+        // blocks).
+        for _ in 0..200 {
+            crate::Sim::tick(&mut s);
+        }
+        assert_eq!(s.trains[0].node, 2);
+        // The train wants node 3 but the track is gone: broken, target 3.
+        crate::Sim::tick(&mut s);
+        assert_eq!(s.broken_route_target(&s.trains[0]), Some(3));
+        // Rebuild the track (ray-connect from node 2 east reaches node 3):
+        // the train resumes on its own — the route was never cleared.
+        command::apply(&mut s, &crate::Command::BuildTrack { from: 2, dir: 0 }).unwrap();
+        crate::Sim::tick(&mut s);
+        assert_eq!(s.broken_route_target(&s.trains[0]), None);
+        for _ in 0..200 {
+            crate::Sim::tick(&mut s);
+        }
+        assert_eq!(s.trains[0].node, 3, "the train must resume along its route");
+    }
+
+    #[test]
+    fn deleting_unrelated_track_does_not_break() {
+        let mut s = SimState::new_game();
+        command::apply(&mut s, &crate::Command::BuyTrain { node: 0 }).unwrap();
+        let tid = s.trains[0].id;
+        command::apply(&mut s, &crate::Command::SetRoute { train_id: tid, route: vec![0, 1, 2, 3] })
+            .unwrap();
+        // Edge 10 connects nodes 2-12 — not on the train's route, and no
+        // train is at its endpoints. Deleting it must not break the route.
+        command::apply(&mut s, &crate::Command::DeleteTrack { edge: 10 }).unwrap();
+        assert_eq!(s.broken_route_target(&s.trains[0]), None);
+    }
+
+    #[test]
+    fn broken_route_target_is_a_pure_read_and_deterministic() {
+        let mut s = SimState::new_game();
+        command::apply(&mut s, &crate::Command::BuyTrain { node: 0 }).unwrap();
+        let tid = s.trains[0].id;
+        command::apply(&mut s, &crate::Command::SetRoute { train_id: tid, route: vec![0, 1, 2, 3] })
+            .unwrap();
+        // Advance to node 1 (200 ticks), delete the track *ahead* of the
+        // train (edge 2, nodes 2-3 — neither endpoint is the train's node),
+        // then let it roll into the gap: it stops at node 2, broken.
+        for _ in 0..200 {
+            crate::Sim::tick(&mut s);
+        }
+        assert_eq!(s.trains[0].node, 1);
+        command::apply(&mut s, &crate::Command::DeleteTrack { edge: 2 }).unwrap();
+        for _ in 0..200 {
+            crate::Sim::tick(&mut s);
+        }
+        assert_eq!(s.trains[0].node, 2);
+        let before = serde_json::to_string(&s).unwrap();
+        let a = s.broken_route_target(&s.trains[0]);
+        let after = serde_json::to_string(&s).unwrap();
+        assert_eq!(before, after, "broken_route_target must not mutate state");
+        assert_eq!(a, Some(3));
+        // Identical states give identical answers (no hidden inputs).
+        let s2 = s.clone();
+        assert_eq!(a, s2.broken_route_target(&s2.trains[0]));
+    }
+}
+
 #[cfg(test)]
 mod trade_board_tests {
     use super::*;

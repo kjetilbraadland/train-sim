@@ -150,6 +150,23 @@ tunable; this is the v1 baseline.
       would be a design call), and the fleet panel as its home. Pending
       owner confirmation.*
 
+- [ ] **Broken-route feedback (M2, 2026-12-12, labeled assumption).**
+      `DeleteTrack` only rejects while a train occupies the edge or an
+      endpoint, so demolishing track *under* a running route is allowed —
+      and the engine then parks the train at the cut silently (the fleet
+      panel showed the same "routed" status for a train waiting at a
+      signal, one finished, and one stranded forever, so a stranded train
+      looked like an unexplained bug). This run makes the stranded state
+      observable: a pure engine read (`SimState::broken_route_target`,
+      unit-tested) + client mirror → fleet status "broken", a train-hover
+      row, and an onset toast; rebuilding the missing track lets the train
+      resume on its own. No rule or number changes, no new state fields
+      (saves unaffected), determinism preserved. *Labeled assumptions: the
+      feedback is informational only — whether a broken route should be
+      auto-cleared, or the deletion refused, is the owner's call and stays
+      open under the delete/refund question above; onset toast + fleet/hover
+      surfaces as its home. Pending owner confirmation.*
+
 - [ ] **City route planner (M2, 2026-12-11, labeled assumption).** The core
       loop step "re-route to raise throughput" meant clicking nodes one by
       one in Plan route mode, or the whole-network Loop route button — there

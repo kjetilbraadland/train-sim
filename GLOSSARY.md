@@ -80,6 +80,16 @@ code or reports.
   **cargo**. Costs 200.
 - **Route** — the ordered list of nodes a train travels. `route_idx` points
   at the *next* node; `route[0]` is the starting node.
+- **Broken route** — a train whose route has a next node but no track edge
+  from its current node to that node (e.g. the player demolished track
+  under a running route — `DeleteTrack` only rejects while a train occupies
+  the edge or an endpoint). The engine parks such a train at the cut
+  (`Sim::move_trains`); rebuilding the track lets it resume on its own (the
+  route is never cleared). Surfaced as a derived, read-only view — engine
+  `SimState::broken_route_target` (pure, unit-tested) and its client mirror
+  show a "broken" fleet status, a train-hover row, and an onset toast — no
+  rule changes, no new state fields. Labeled assumption (2026-12-12),
+  pending owner confirmation.
 - **Cargo** — the goods in a train's carriages, bounded by capacity.
 - **Goods** — the tradeable items: Coal, Steel, Food, Timber.
 - **Supply** — goods a city produces (per-tick capacity).
